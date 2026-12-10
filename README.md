@@ -46,6 +46,7 @@ permissions:
 
 jobs:
   gate:
+    environment: production      # must match the OIDC credential's environment
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -92,6 +93,21 @@ permissions:
   contents: read
 ```
 
+The Console credential is **environment-scoped**, so the job must declare the
+same environment:
+
+```yaml
+jobs:
+  gate:
+    environment: production
+```
+
+The OIDC token carries an `environment` claim; without the matching claim the
+Console rejects the exchange with `invalid_grant`. If you create a new
+credential with a different id, pass `oidc-client-id`. The reusable workflow
+defaults its `environment` input to `production`; override it if your
+credential uses another name.
+
 **Stored key** — set repository secret `OPENCODE_API_KEY` and pass
 `opencode-api-key: ${{ secrets.OPENCODE_API_KEY }}` (or `oidc: false` with that
 input). GitHub repository secrets are visible to every branch and tag. An
@@ -112,12 +128,17 @@ Fork pull requests receive neither repository secrets nor OIDC by default; gate
 on a trusted event (or check
 `github.event.pull_request.head.repo.full_name == github.repository`).
 
-If OIDC fails with `invalid_grant`, the GitHub identity is not linked to an
-OpenCode Console workspace/credential yet. Sign in and link the repository at
-[opencode.ai/console](https://opencode.ai/console), or pass `oidc: false` with a
-stored key. The action treats OIDC as fail-safe: when both OIDC and
-`opencode-api-key` are supplied, a failed exchange falls back to the key and
-only fails if neither is available.
+If OIDC fails with `invalid_grant`, check in this order:
+
+1. the job declares the **same environment** as the credential
+   (`environment: production`);
+2. the `oidc-client-id` matches the credential id;
+3. the GitHub identity is linked to the Console workspace at
+   [opencode.ai/console](https://opencode.ai/console).
+
+Otherwise pass `oidc: false` with a stored key. The action treats OIDC as
+fail-safe: when both OIDC and `opencode-api-key` are supplied, a failed exchange
+falls back to the key and only fails if neither is available.
 
 ### As a CLI
 

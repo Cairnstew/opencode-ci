@@ -59,6 +59,10 @@ on:
         description: "OIDC audience"
         type: string
         default: "https://opencode.ai/console"
+      environment:
+        description: "GitHub environment for environment-scoped OIDC/secret"
+        type: string
+        default: production
       runs-on:
         description: "Runner label"
         type: string
@@ -79,6 +83,7 @@ permissions:
 
 jobs:
   opencode:
+    environment: ${{ inputs.environment }}
     runs-on: ${{ inputs.runs-on }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
     steps:

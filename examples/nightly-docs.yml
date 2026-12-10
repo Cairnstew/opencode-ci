@@ -16,6 +16,7 @@ permissions:
 
 jobs:
   docs:
+    environment: production
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
