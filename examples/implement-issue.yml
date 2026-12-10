@@ -21,6 +21,7 @@ on:
 permissions:
   contents: write
   pull-requests: write
+  id-token: write
 
 jobs:
   implement:
@@ -42,16 +43,16 @@ jobs:
 
       - name: Check usage budget
         id: gate
-        uses: Cairnstew/opencode-ci@main
+        uses: Cairnstew/opencode-ci@v0.2.0
         with:
           command: gate
-          opencode-api-key: ${{ secrets.OPENCODE_API_KEY }}
+          oidc: true
           exit-on: never
 
       - name: Implement
         id: run
         if: steps.gate.outputs.should_run == 'true'
-        uses: Cairnstew/opencode-ci@main
+        uses: Cairnstew/opencode-ci@v0.2.0
         with:
           command: run
           prompt-template: implement
@@ -61,7 +62,7 @@ jobs:
           agent: build
           artifacts-dir: .opencode-ci
           timeout: 60m
-          opencode-api-key: ${{ secrets.OPENCODE_API_KEY }}
+          oidc: true
 
       - name: Save usage ledger
         if: always()

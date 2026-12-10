@@ -10,6 +10,7 @@ on:
 
 permissions:
   contents: read
+  id-token: write
 
 jobs:
   gate:
@@ -19,10 +20,10 @@ jobs:
 
       - name: Check usage budget
         id: gate
-        uses: Cairnstew/opencode-ci@main
+        uses: Cairnstew/opencode-ci@v0.2.0
         with:
           command: gate
-          opencode-api-key: ${{ secrets.OPENCODE_API_KEY }}
+          oidc: true
           exit-on: never
 
       - name: Report

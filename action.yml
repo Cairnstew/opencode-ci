@@ -66,6 +66,22 @@ inputs:
     description: "OpenCode Go/Zen API key. Pass secrets.OPENCODE_API_KEY."
     required: false
     default: ""
+  oidc:
+    description: "Exchange a GitHub OIDC token for an OpenCode access token (no stored secret). Requires permissions: id-token: write."
+    required: false
+    default: "false"
+  oidc-client-id:
+    description: "OpenCode OAuth client id used for the token exchange."
+    required: false
+    default: "sk_faaca3bf-b514-453b-adcf-f81146963936"
+  oidc-audience:
+    description: "OIDC audience for the exchange."
+    required: false
+    default: "https://opencode.ai/console"
+  oidc-token-url:
+    description: "OpenCode token-exchange endpoint."
+    required: false
+    default: "https://opencode.ai/console/auth/oauth/token"
   key-env:
     description: "Comma-separated env var names the CLI should try for the key."
     required: false
@@ -172,11 +188,49 @@ runs:
         fi
         opencode --version
 
+    - name: Configure API key
+      shell: bash
+      env:
+        INPUT_KEY: ${{ inputs.opencode-api-key }}
+      run: |
+        set -euo pipefail
+        if [ -n "$INPUT_KEY" ]; then
+          echo "::add-mask::$INPUT_KEY"
+          echo "OPENCODE_API_KEY=$INPUT_KEY" >> "$GITHUB_ENV"
+        fi
+
+    - name: Sign in to OpenCode (OIDC)
+      if: inputs.oidc == 'true'
+      shell: bash
+      env:
+        OIDC_CLIENT_ID: ${{ inputs.oidc-client-id }}
+        OIDC_AUDIENCE: ${{ inputs.oidc-audience }}
+        OIDC_TOKEN_URL: ${{ inputs.oidc-token-url }}
+      run: |
+        set -euo pipefail
+        : "${ACTIONS_ID_TOKEN_REQUEST_URL:?OIDC is unavailable: add 'permissions: id-token: write' to the job}"
+        : "${ACTIONS_ID_TOKEN_REQUEST_TOKEN:?OIDC is unavailable: add 'permissions: id-token: write' to the job}"
+        command -v jq >/dev/null || { echo "opencode-ci: jq is required for OIDC exchange" >&2; exit 1; }
+        sep='?'
+        case "$ACTIONS_ID_TOKEN_REQUEST_URL" in *\?*) sep='&' ;; esac
+        oidc=$(curl -sSf --oauth2-bearer "$ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+          "${ACTIONS_ID_TOKEN_REQUEST_URL}${sep}audience=${OIDC_AUDIENCE}" | jq -r .value)
+        token=$(curl -sSf "$OIDC_TOKEN_URL" \
+          -d grant_type=urn:ietf:params:oauth:grant-type:token-exchange \
+          -d subject_token_type=urn:ietf:params:oauth:token-type:jwt \
+          -d "client_id=${OIDC_CLIENT_ID}" \
+          -d "subject_token=${oidc}" | jq -r .access_token)
+        if [ -z "$token" ] || [ "$token" = "null" ]; then
+          echo "opencode-ci: OIDC exchange returned no access token" >&2
+          exit 1
+        fi
+        echo "::add-mask::$token"
+        echo "OPENCODE_API_KEY=$token" >> "$GITHUB_ENV"
+
     - name: Run opencode-ci
       id: run
       shell: bash
       env:
-        OPENCODE_API_KEY: ${{ inputs.opencode-api-key }}
         INPUT_COMMAND: ${{ inputs.command }}
         INPUT_PROMPT: ${{ inputs.prompt }}
         INPUT_PROMPT_FILE: ${{ inputs.prompt-file }}

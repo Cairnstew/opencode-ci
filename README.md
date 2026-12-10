@@ -42,17 +42,18 @@ usage API ──▶ gate ──▶ model chain ──▶ opencode run ──▶ 
 ```yaml
 permissions:
   contents: read
+  id-token: write          # required for OIDC credential exchange
 
 jobs:
   gate:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: Cairnstew/opencode-ci@main
+      - uses: actions/checkout@v7
+      - uses: Cairnstew/opencode-ci@v0.2.0
         id: gate
         with:
           command: gate
-          opencode-api-key: ${{ secrets.OPENCODE_API_KEY }}
+          oidc: true
           exit-on: never
 
       - if: steps.gate.outputs.should_run != 'true'
@@ -62,7 +63,7 @@ jobs:
 To actually run an agent:
 
 ```yaml
-- uses: Cairnstew/opencode-ci@main
+- uses: Cairnstew/opencode-ci@v0.2.0
   id: run
   with:
     command: run
@@ -70,13 +71,46 @@ To actually run an agent:
     diff: pr.diff
     artifacts-dir: .opencode-ci
     exit-on: block
-    opencode-api-key: ${{ secrets.OPENCODE_API_KEY }}
+    oidc: true
 
 - run: cat "${{ steps.run.outputs.response_file }}"
 ```
 
 Pin the action to a tag or commit for reproducible CI. `@main` is convenient
 while iterating.
+
+### Authentication: OIDC (recommended) vs a stored key
+
+**OIDC** — `id-token: write` plus `oidc: true` lets the action exchange a
+short-lived GitHub OIDC token for an OpenCode access token. Nothing long-lived
+is stored, and the token is masked in logs. This is the default in the reusable
+workflow. It requires the job to have:
+
+```yaml
+permissions:
+  id-token: write
+  contents: read
+```
+
+**Stored key** — set repository secret `OPENCODE_API_KEY` and pass
+`opencode-api-key: ${{ secrets.OPENCODE_API_KEY }}` (or `oidc: false` with that
+input). GitHub repository secrets are visible to every branch and tag. An
+**environment** secret (for example `production`) is narrower, but the job must
+declare it:
+
+```yaml
+jobs:
+  gate:
+    environment: production       # required for an environment-scoped secret
+```
+
+Environment deployment branch/tag rules then decide which refs may use it.
+If the self-test job cannot see a `production` secret, either add
+`environment: production` to that job or use OIDC and skip the secret entirely.
+
+Fork pull requests receive neither repository secrets nor OIDC by default; gate
+on a trusted event (or check
+`github.event.pull_request.head.repo.full_name == github.repository`).
 
 ### As a CLI
 

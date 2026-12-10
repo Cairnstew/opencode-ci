@@ -47,6 +47,18 @@ on:
         description: "Fail on warning"
         type: boolean
         default: false
+      oidc:
+        description: "Use GitHub OIDC instead of a stored API key"
+        type: boolean
+        default: true
+      oidc-client-id:
+        description: "OpenCode OAuth client id"
+        type: string
+        default: ""
+      oidc-audience:
+        description: "OIDC audience"
+        type: string
+        default: ""
       runs-on:
         description: "Runner label"
         type: string
@@ -57,12 +69,13 @@ on:
         default: 60
     secrets:
       opencode-api-key:
-        required: true
+        required: false
 
 permissions:
   contents: write
   pull-requests: write
   checks: write
+  id-token: write
 
 jobs:
   opencode:
@@ -87,4 +100,7 @@ jobs:
           timeout: ${{ inputs.timeout }}
           exit-on: ${{ inputs.exit-on }}
           fail-on-warn: ${{ inputs.fail-on-warn }}
+          oidc: ${{ inputs.oidc }}
+          oidc-client-id: ${{ inputs.oidc-client-id }}
+          oidc-audience: ${{ inputs.oidc-audience }}
           opencode-api-key: ${{ secrets.opencode-api-key }}

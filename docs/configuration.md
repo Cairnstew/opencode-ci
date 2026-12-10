@@ -44,6 +44,11 @@ The API key is resolved in this order:
 `--no-auth`). Existing entries are preserved; the file is written atomically
 with mode `0600`.
 
+In GitHub Actions, the recommended path is OIDC: the action exchanges a
+short-lived GitHub OIDC token for an OpenCode access token and exports it as
+`OPENCODE_API_KEY`, so the CLI's normal env lookup finds it and no long-lived
+secret is stored. See the README's authentication section.
+
 ## Full reference
 
 ### Top level

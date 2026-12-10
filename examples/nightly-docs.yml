@@ -12,6 +12,7 @@ on:
 permissions:
   contents: write
   pull-requests: write
+  id-token: write
 
 jobs:
   docs:
@@ -24,16 +25,16 @@ jobs:
 
       - name: Check usage budget
         id: gate
-        uses: Cairnstew/opencode-ci@main
+        uses: Cairnstew/opencode-ci@v0.2.0
         with:
           command: gate
-          opencode-api-key: ${{ secrets.OPENCODE_API_KEY }}
+          oidc: true
           exit-on: never
 
       - name: Update docs
         id: run
         if: steps.gate.outputs.should_run == 'true'
-        uses: Cairnstew/opencode-ci@main
+        uses: Cairnstew/opencode-ci@v0.2.0
         with:
           command: run
           prompt-template: docs
@@ -42,7 +43,7 @@ jobs:
             docs/ARCHITECTURE.md
           artifacts-dir: .opencode-ci/docs
           timeout: 30m
-          opencode-api-key: ${{ secrets.OPENCODE_API_KEY }}
+          oidc: true
 
       - name: Open docs PR
         if: steps.run.outputs.exit_code == '0'
