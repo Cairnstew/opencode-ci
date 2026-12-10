@@ -25,7 +25,7 @@ jobs:
 
       - name: Check usage budget
         id: gate
-        uses: Cairnstew/opencode-ci@v0.2.1
+        uses: Cairnstew/opencode-ci@v0.2.2
         with:
           command: gate
           oidc: true
@@ -34,7 +34,7 @@ jobs:
       - name: Update docs
         id: run
         if: steps.gate.outputs.should_run == 'true'
-        uses: Cairnstew/opencode-ci@v0.2.1
+        uses: Cairnstew/opencode-ci@v0.2.2
         with:
           command: run
           prompt-template: docs
