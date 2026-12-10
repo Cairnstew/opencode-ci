@@ -211,15 +211,40 @@ runs:
         : "${ACTIONS_ID_TOKEN_REQUEST_URL:?OIDC is unavailable: add 'permissions: id-token: write' to the job}"
         : "${ACTIONS_ID_TOKEN_REQUEST_TOKEN:?OIDC is unavailable: add 'permissions: id-token: write' to the job}"
         command -v jq >/dev/null || { echo "opencode-ci: jq is required for OIDC exchange" >&2; exit 1; }
+
+        # Print a bounded, secret-free error body instead of curl's opaque (22).
+        http_json() {
+          local url="$1"; shift
+          local out code body
+          if ! out=$(curl -sS -w '\n%{http_code}' "$url" "$@"); then
+            echo "opencode-ci: network error contacting ${url%%\?*}" >&2
+            return 1
+          fi
+          code=${out##*$'\n'}
+          body=${out%$'\n'*}
+          if [ "${code#2}" = "$code" ]; then
+            echo "opencode-ci: ${url%%\?*} returned HTTP ${code}: $(printf '%s' "$body" | head -c 600)" >&2
+            return 1
+          fi
+          printf '%s' "$body"
+        }
+
         sep='?'
         case "$ACTIONS_ID_TOKEN_REQUEST_URL" in *\?*) sep='&' ;; esac
-        oidc=$(curl -sSf --oauth2-bearer "$ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
-          "${ACTIONS_ID_TOKEN_REQUEST_URL}${sep}audience=${OIDC_AUDIENCE}" | jq -r .value)
-        token=$(curl -sSf "$OIDC_TOKEN_URL" \
+        oidc_json=$(http_json "${ACTIONS_ID_TOKEN_REQUEST_URL}${sep}audience=${OIDC_AUDIENCE}" \
+          -H "Authorization: Bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}")
+        oidc=$(printf '%s' "$oidc_json" | jq -r .value)
+        if [ -z "$oidc" ] || [ "$oidc" = "null" ]; then
+          echo "opencode-ci: GitHub returned no OIDC token" >&2
+          exit 1
+        fi
+
+        token_json=$(http_json "$OIDC_TOKEN_URL" \
           -d grant_type=urn:ietf:params:oauth:grant-type:token-exchange \
           -d subject_token_type=urn:ietf:params:oauth:token-type:jwt \
           -d "client_id=${OIDC_CLIENT_ID}" \
-          -d "subject_token=${oidc}" | jq -r .access_token)
+          -d "subject_token=${oidc}")
+        token=$(printf '%s' "$token_json" | jq -r .access_token)
         if [ -z "$token" ] || [ "$token" = "null" ]; then
           echo "opencode-ci: OIDC exchange returned no access token" >&2
           exit 1
