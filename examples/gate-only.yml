@@ -20,7 +20,7 @@ jobs:
 
       - name: Check usage budget
         id: gate
-        uses: Cairnstew/opencode-ci@v0.2.0
+        uses: Cairnstew/opencode-ci@v0.2.1
         with:
           command: gate
           oidc: true
