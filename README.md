@@ -112,6 +112,13 @@ Fork pull requests receive neither repository secrets nor OIDC by default; gate
 on a trusted event (or check
 `github.event.pull_request.head.repo.full_name == github.repository`).
 
+If OIDC fails with `invalid_grant`, the GitHub identity is not linked to an
+OpenCode Console workspace/credential yet. Sign in and link the repository at
+[opencode.ai/console](https://opencode.ai/console), or pass `oidc: false` with a
+stored key. The action treats OIDC as fail-safe: when both OIDC and
+`opencode-api-key` are supplied, a failed exchange falls back to the key and
+only fails if neither is available.
+
 ### As a CLI
 
 ```bash

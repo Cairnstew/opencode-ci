@@ -200,7 +200,9 @@ runs:
         fi
 
     - name: Sign in to OpenCode (OIDC)
+      id: oidc
       if: inputs.oidc == 'true'
+      continue-on-error: true
       shell: bash
       env:
         OIDC_CLIENT_ID: ${{ inputs.oidc-client-id }}
@@ -251,6 +253,14 @@ runs:
         fi
         echo "::add-mask::$token"
         echo "OPENCODE_API_KEY=$token" >> "$GITHUB_ENV"
+
+    - name: Verify credentials
+      if: inputs.oidc == 'true' && steps.oidc.outcome == 'failure' && inputs.opencode-api-key == ''
+      shell: bash
+      run: |
+        echo "::error::OIDC exchange failed and no opencode-api-key was provided."
+        echo "Link this GitHub identity to an OpenCode Console workspace, or set oidc: false and pass opencode-api-key." >&2
+        exit 1
 
     - name: Run opencode-ci
       id: run

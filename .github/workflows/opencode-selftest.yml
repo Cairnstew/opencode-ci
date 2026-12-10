@@ -27,12 +27,13 @@ permissions:
 jobs:
   selftest:
     if: inputs.confirm-spend == true
+    environment: production
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
 
-      - name: Run local action (OIDC, no stored secret)
+      - name: Run local action (environment secret)
         uses: ./
         with:
           command: ${{ inputs.command }}
@@ -41,7 +42,8 @@ jobs:
           artifacts-dir: .opencode-ci
           exit-on: never
           fail-on-warn: "false"
-          oidc: true
+          oidc: false
+          opencode-api-key: ${{ secrets.OPENCODE_API_KEY }}
           install-opencode: ${{ inputs.command == 'run' }}
 
       - name: Show artifacts
