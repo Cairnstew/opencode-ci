@@ -27,12 +27,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
       - name: Restore usage ledger
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: .opencode-ci/ledger.jsonl
           key: opencode-ledger-${{ github.ref_name }}-${{ github.run_id }}
@@ -65,14 +65,14 @@ jobs:
 
       - name: Save usage ledger
         if: always()
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: .opencode-ci/ledger.jsonl
           key: opencode-ledger-${{ github.ref_name }}-${{ github.run_id }}
 
       - name: Open pull request
         if: steps.run.outputs.exit_code == '0'
-        uses: peter-evans/create-pull-request@v7
+        uses: peter-evans/create-pull-request@v8
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           branch: opencode/implement-${{ github.run_id }}

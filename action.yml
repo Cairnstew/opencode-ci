@@ -144,7 +144,7 @@ runs:
   steps:
     - name: Set up Go
       if: inputs.setup-go == 'true'
-      uses: actions/setup-go@v5
+      uses: actions/setup-go@v7
       with:
         go-version: ${{ inputs.go-version }}
         cache: false
@@ -251,7 +251,7 @@ runs:
 
     - name: Upload artifacts
       if: always() && inputs.upload-artifacts == 'true'
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7
       with:
         name: ${{ inputs.artifact-name != '' && inputs.artifact-name || format('opencode-ci-{0}-{1}', github.run_id, github.job) }}
         path: ${{ inputs.artifacts-dir }}
