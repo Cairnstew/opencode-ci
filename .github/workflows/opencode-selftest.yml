@@ -33,6 +33,16 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - name: Check for OPENCODE_API_KEY
+        env:
+          KEY: ${{ secrets.OPENCODE_API_KEY }}
+        run: |
+          if [ -z "$KEY" ]; then
+            echo "::error::OPENCODE_API_KEY is not set for this repository or the 'production' environment."
+            echo "Set it with: gh secret set OPENCODE_API_KEY --repo \${{ github.repository }} --env production" >&2
+            exit 1
+          fi
+
       - name: Run local action (environment secret)
         uses: ./
         with:
