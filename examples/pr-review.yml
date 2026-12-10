@@ -32,7 +32,7 @@ jobs:
 
       - name: Check usage budget
         id: gate
-        uses: Cairnstew/opencode-ci@v0.2.2
+        uses: Cairnstew/opencode-ci@v0.2.3
         with:
           command: gate
           oidc: true
@@ -47,7 +47,7 @@ jobs:
       - name: Review
         id: review
         if: steps.gate.outputs.should_run == 'true'
-        uses: Cairnstew/opencode-ci@v0.2.2
+        uses: Cairnstew/opencode-ci@v0.2.3
         with:
           command: run
           prompt-template: review

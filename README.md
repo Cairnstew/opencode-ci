@@ -50,7 +50,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: Cairnstew/opencode-ci@v0.2.2
+      - uses: Cairnstew/opencode-ci@v0.2.3
         id: gate
         with:
           command: gate
@@ -64,7 +64,7 @@ jobs:
 To actually run an agent:
 
 ```yaml
-- uses: Cairnstew/opencode-ci@v0.2.2
+- uses: Cairnstew/opencode-ci@v0.2.3
   id: run
   with:
     command: run
