@@ -54,11 +54,11 @@ on:
       oidc-client-id:
         description: "OpenCode OAuth client id"
         type: string
-        default: ""
+        default: "sk_faaca3bf-b514-453b-adcf-f81146963936"
       oidc-audience:
         description: "OIDC audience"
         type: string
-        default: ""
+        default: "https://opencode.ai/console"
       runs-on:
         description: "Runner label"
         type: string
