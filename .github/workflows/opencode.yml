@@ -1,0 +1,90 @@
+name: opencode (reusable)
+
+on:
+  workflow_call:
+    inputs:
+      command:
+        description: "run | gate | usage"
+        type: string
+        default: run
+      prompt:
+        description: "Inline prompt"
+        type: string
+        default: ""
+      prompt-file:
+        description: "Prompt file path"
+        type: string
+        default: ""
+      prompt-template:
+        description: "Prompt template name"
+        type: string
+        default: ""
+      model:
+        description: "Explicit model"
+        type: string
+        default: ""
+      agent:
+        description: "Agent name"
+        type: string
+        default: ""
+      config:
+        description: "Config path"
+        type: string
+        default: ""
+      artifacts-dir:
+        description: "Artifact directory"
+        type: string
+        default: .opencode-ci
+      timeout:
+        description: "Run timeout"
+        type: string
+        default: 45m
+      exit-on:
+        description: "block | warn | never"
+        type: string
+        default: block
+      fail-on-warn:
+        description: "Fail on warning"
+        type: boolean
+        default: false
+      runs-on:
+        description: "Runner label"
+        type: string
+        default: ubuntu-latest
+      timeout-minutes:
+        description: "Job timeout"
+        type: number
+        default: 60
+    secrets:
+      opencode-api-key:
+        required: true
+
+permissions:
+  contents: write
+  pull-requests: write
+  checks: write
+
+jobs:
+  opencode:
+    runs-on: ${{ inputs.runs-on }}
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Run opencode-ci
+        uses: Cairnstew/opencode-ci@main
+        with:
+          command: ${{ inputs.command }}
+          prompt: ${{ inputs.prompt }}
+          prompt-file: ${{ inputs.prompt-file }}
+          prompt-template: ${{ inputs.prompt-template }}
+          model: ${{ inputs.model }}
+          agent: ${{ inputs.agent }}
+          config: ${{ inputs.config }}
+          artifacts-dir: ${{ inputs.artifacts-dir }}
+          timeout: ${{ inputs.timeout }}
+          exit-on: ${{ inputs.exit-on }}
+          fail-on-warn: ${{ inputs.fail-on-warn }}
+          opencode-api-key: ${{ secrets.opencode-api-key }}

@@ -1,0 +1,130 @@
+package prompt
+
+import (
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestParseFrontmatter(t *testing.T) {
+	raw := `---
+name: review
+description: Review a diff
+agent: reviewer
+model: opencode-go/test
+---
+## Task
+Do it.
+`
+	tmpl, err := Parse(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tmpl.Name != "review" || tmpl.Description != "Review a diff" || tmpl.Agent != "reviewer" || tmpl.Model != "opencode-go/test" {
+		t.Fatalf("unexpected frontmatter: %+v", tmpl)
+	}
+	if !strings.HasPrefix(tmpl.Body, "## Task") {
+		t.Fatalf("unexpected body: %q", tmpl.Body)
+	}
+}
+
+func TestParseUnterminatedFrontmatter(t *testing.T) {
+	if _, err := Parse("---\nname: x\n"); err == nil {
+		t.Fatal("expected error")
+	}
+}
+
+func TestRenderPreambleContextAndVars(t *testing.T) {
+	tmpl := Template{Name: "t", Body: "## Task\nImplement {{.what}}.\n\n## Output\nReturn a summary.\n"}
+	out, err := Render(tmpl, RenderOptions{
+		Vars:            map[string]string{"what": "the widget"},
+		Context:         []ContextFile{{Path: "a.go", Content: "package a\n"}},
+		Diff:            "diff --git a/a.go b/a.go\n",
+		MaxContextBytes: 1024,
+		Now:             time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"running headlessly in CI", "Implement the widget", "### a.go", "package a", "```diff", "diff --git"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("rendered prompt missing %q:\n%s", want, out)
+		}
+	}
+}
+
+func TestRenderNoPreamble(t *testing.T) {
+	tmpl := Template{Name: "t", Body: "## Task\nDo it.\n\n## Output\nReturn.\n"}
+	out, err := Render(tmpl, RenderOptions{NoPreamble: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out, "running headlessly") {
+		t.Fatalf("preamble should be omitted:\n%s", out)
+	}
+}
+
+func TestRenderTruncatesContext(t *testing.T) {
+	tmpl := Template{Name: "t", Body: "## Task\nDo it.\n\n## Output\nReturn.\n"}
+	out, err := Render(tmpl, RenderOptions{
+		Context:         []ContextFile{{Path: "big.txt", Content: strings.Repeat("x", 100)}},
+		MaxContextBytes: 10,
+		NoPreamble:      true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "[truncated]") {
+		t.Fatalf("expected truncation marker:\n%s", out)
+	}
+}
+
+func TestLintBuiltinsClean(t *testing.T) {
+	builtins, err := Builtins()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(builtins) == 0 {
+		t.Fatal("no builtins embedded")
+	}
+	for _, tmpl := range builtins {
+		for _, f := range Lint(tmpl) {
+			if f.Severity == "error" {
+				t.Errorf("%s: %s: %s", tmpl.Name, f.Rule, f.Message)
+			}
+		}
+	}
+}
+
+func TestLintCatchesProblems(t *testing.T) {
+	tmpl := Template{
+		Path: "bad.md",
+		Body: "Read the entire repository.\n\nTODO: finish this.\n\nkey sk-abcdefghijklmnopqrstuvwxyz\n",
+	}
+	findings := Lint(tmpl)
+	rules := map[string]bool{}
+	for _, f := range findings {
+		rules[f.Rule] = true
+	}
+	for _, want := range []string{"frontmatter-description", "task-section", "placeholder", "whole-repo", "secret-pattern"} {
+		if !rules[want] {
+			t.Errorf("missing rule %q in %+v", want, findings)
+		}
+	}
+}
+
+func TestLoadNamedBuiltin(t *testing.T) {
+	tmpl, err := LoadNamed(t.TempDir(), "review")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tmpl.Name != "review" || tmpl.Agent != "plan" {
+		t.Fatalf("unexpected builtin: %+v", tmpl)
+	}
+}
+
+func TestLoadNamedMissing(t *testing.T) {
+	if _, err := LoadNamed(t.TempDir(), "does-not-exist"); err == nil {
+		t.Fatal("expected error")
+	}
+}

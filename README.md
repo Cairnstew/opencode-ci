@@ -1,0 +1,307 @@
+# opencode-ci
+
+**Budget-aware headless [OpenCode](https://opencode.ai) for CI.**
+
+`opencode-ci` is a small Go CLI and GitHub Action that answers one question
+before an agent spends your subscription: *is there budget left, and which model
+should run?* It then runs `opencode run` headlessly with deterministic prompts,
+captures every artifact, and reports usage back to the workflow.
+
+It is a production extraction of the usage-gating and model-fallback work in
+[`Cairnstew/nixos-config`](https://github.com/Cairnstew/nixos-config)
+(`opencode-go-usage`, `opencode-model-select`, `model-select.jq`), reshaped for
+repositories that do not run Nix.
+
+---
+
+## Why
+
+Autonomous CI jobs are the easiest way to burn a monthly AI budget by accident:
+
+- A retry loop can run dozens of agent turns before anyone notices.
+- Scheduled jobs keep spending while you sleep.
+- Free tiers stop being free exactly when the paid windows are exhausted.
+- Every job invents its own prompt, so quality and cost drift.
+
+`opencode-ci` makes the budget a **precondition**, not a postmortem:
+
+```
+usage API ──▶ gate ──▶ model chain ──▶ opencode run ──▶ artifacts + accounting
+              │             │
+              ├─ hard caps  └─ static + pace caps
+              ├─ pace cap
+              └─ optional daily ledger
+```
+
+---
+
+## Quick start
+
+### As a GitHub Action
+
+```yaml
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Cairnstew/opencode-ci@main
+        id: gate
+        with:
+          command: gate
+          opencode-api-key: ${{ secrets.OPENCODE_API_KEY }}
+          exit-on: never
+
+      - if: steps.gate.outputs.should_run != 'true'
+        run: echo "Budget is tight: ${{ steps.gate.outputs.reason }}"
+```
+
+To actually run an agent:
+
+```yaml
+- uses: Cairnstew/opencode-ci@main
+  id: run
+  with:
+    command: run
+    prompt-template: review          # built-in, no prompts/ directory required
+    diff: pr.diff
+    artifacts-dir: .opencode-ci
+    exit-on: block
+    opencode-api-key: ${{ secrets.OPENCODE_API_KEY }}
+
+- run: cat "${{ steps.run.outputs.response_file }}"
+```
+
+Pin the action to a tag or commit for reproducible CI. `@main` is convenient
+while iterating.
+
+### As a CLI
+
+```bash
+# Try it without installing
+nix run github:Cairnstew/opencode-ci -- usage
+
+# Or build from source
+go install github.com/Cairnstew/opencode-ci/cmd/opencode-ci@latest
+
+# Gate against the live API
+export OPENCODE_API_KEY="$(cat ~/.config/opencode/go-key)"
+opencode-ci gate
+
+# Run with a built-in template
+opencode-ci run --prompt-template implement --var request="Add a --json flag"
+```
+
+The CLI also reads the key from an existing opencode `auth.json`
+(`$XDG_DATA_HOME/opencode/auth.json`, key `opencode-go` then `opencode-zen`), so
+local use needs no extra setup.
+
+---
+
+## What the gate does
+
+Three independent guards, evaluated in order:
+
+| Guard | What it catches | Default |
+|---|---|---|
+| **Static caps** | A window crossing a hard ceiling | rolling 85%, weekly 90%, monthly 95% |
+| **Pace cap** | Front-loading the month in the first days | `min(100, elapsed% + 10)`, inert below 5% elapsed |
+| **Daily ledger** | A single day consuming too much of the month | opt-in; 3pp soft / 5pp hard |
+
+A **hard** breach produces `decision: block` and exit code `20`; a **soft**
+breach produces `warn` and exit code `10` only when `--fail-on-warn` is set.
+If the usage API is unreachable, the default is to **block** — a CI job should
+not spend blind. That is configurable with `gate.onUsageError`.
+
+The gate writes `GITHUB_OUTPUT`, a step summary table, and annotations:
+
+```text
+decision: BLOCK   should_run: false   usage_ok: true
+
+WINDOW   USED          SOFT  HARD  LEVEL  RESETS
+monthly  96.0% ███████████████████░  80    95    BLOCK  Sun 2026-12-20 09:25 UTC
+
+pace (monthly): 53.3% of period elapsed, cap 63.3%, used 96.0% [BLOCK]
+reasons:
+  - [block] monthly usage 96.0% >= hard cap 95.0%
+```
+
+### Why a pace cap?
+
+Monthly limits alone let a job spend 80% of the month on day two and then
+starve every later job. The pace cap grows with calendar time:
+
+```
+cap = min(100, elapsedPercent + buffer)
+```
+
+At 50% through the month the cap is 60% (with the default buffer of 10). A job
+that is already at 70% is blocked until usage catches up. Set
+`gate.pace.enable = false` for pure static thresholds.
+
+### The honest daily limit
+
+OpenCode exposes **rolling (5h), weekly, and monthly** percentages — there is no
+native "today" counter. `opencode-ci` offers two approaches:
+
+1. **Pace cap** (always on by default): the pro-rata monthly allowance is the
+   real anti-overrun guard. No state required. Set `gate.pace.buffer` to your
+   desired daily allowance (for example `2`) to make it behave like a daily
+   limit: usage may never lead the pro-rata budget by more than that many
+   percentage points.
+2. **Daily ledger** (`gate.daily.enable`): `opencode-ci run` records the monthly
+   percentage points each run consumed; `gate` sums entries for the current UTC
+   day. On GitHub-hosted runners the ledger is ephemeral unless you persist it —
+   see [`examples/implement-issue.yml`](examples/implement-issue.yml) for an
+   `actions/cache` recipe. Treat it as best-effort; the static caps and pace cap
+   remain authoritative.
+
+A post-run guard (`gate.runDelta`) also flags a single run that consumes more
+than N monthly percentage points.
+
+---
+
+## Model chains
+
+The gate says *whether* to run. A chain says *what* to run, with per-rung caps:
+
+```json
+{
+  "chains": {
+    "default": [
+      {
+        "model": "opencode-go/deepseek-v4.1-flash",
+        "maxWeeklyPercent": 80,
+        "maxMonthlyPercent": 90,
+        "pacing": { "enable": true, "mode": "budget" }
+      },
+      {
+        "model": "opencode-go/muse-spark-1.3-contributor",
+        "maxWeeklyPercent": 95,
+        "maxMonthlyPercent": 95
+      },
+      { "model": "opencode-go/longcat-2.5-preview-free" }
+    ]
+  }
+}
+```
+
+Rules (ported from `model-select.jq`):
+
+- The first entry whose caps all pass wins.
+- The **last** entry must be cap-free (the safety net) or `blockedTerminal`.
+- Pacing applies only to weekly/monthly; rolling is a trailing 5h sliding window.
+- `mode: "budget"` divides the usage *left* in the month over the slices left
+  (`cap = usageAtStart + (100 - usageAtStart) / slicesLeft`), and degrades
+  silently to static caps when its slice snapshot is missing or stale.
+- A `blockedTerminal` tail turns exhaustion into a hard `BLOCK` instead of
+  running an uncapped paid model.
+
+Every resolution is appended to `.opencode-ci/model-select.log` as one JSON line
+with the skipped rungs and whether a static or pace cap bound them.
+
+---
+
+## Efficiency and consistency
+
+The project treats prompts as code:
+
+- **Built-in templates**: `implement`, `review`, `fix-ci`, `triage`, `docs`.
+- **A CI preamble** that forbids questions, unrelated edits and gratuitous
+  refactors, and requires verification commands.
+- **`opencode-ci prompt lint`** flags missing task/output/constraint sections,
+  placeholders, secrets, vague language, whole-repo reads, and oversized
+  prompts. The repository's own templates are linted in CI.
+- **Deterministic invocation**: `--format json`, `--archived`, `--auto`, a
+  resolved model, a wall-clock timeout, and a process-group kill on timeout.
+- **Context budgeting**: inject only named files or a diff, with explicit
+  truncation markers, instead of "read the whole repository".
+
+See [`docs/efficiency.md`](docs/efficiency.md).
+
+---
+
+## Commands
+
+| Command | Purpose |
+|---|---|
+| `opencode-ci usage` | Print the three usage windows (table or JSON). |
+| `opencode-ci gate` | Evaluate policy, emit outputs/summary, set exit code. |
+| `opencode-ci run` | Gate → select model → run opencode → record artifacts. |
+| `opencode-ci report` | Summarise an NDJSON event stream. |
+| `opencode-ci prompt list/render/lint` | Work with prompt templates. |
+| `opencode-ci config` | Print the effective configuration. |
+
+Shared flags: `--config`, `--key`, `--key-file`, `--key-env`, `--api-url`,
+`--http-timeout`, `--usage-file`, `--offline`, `--cache`. `run` also has
+`--timeout` for its wall-clock limit.
+
+---
+
+## Artifacts
+
+Each run writes `.opencode-ci/runs/<UTC timestamp>/`:
+
+| File | Contents |
+|---|---|
+| `prompt.md` | The fully rendered prompt (reproducible input). |
+| `events.ndjson` | Raw `opencode run --format json` stream. |
+| `stderr.log` | opencode stderr. |
+| `response.md` | Best-effort concatenated assistant text. |
+| `gate.json` | Gate decision and reasons. |
+| `usage-before.json` / `usage-after.json` | Usage snapshots. |
+| `run.json` | Exit code, duration, session id, tokens, cost. |
+| `summary.md` | Markdown summary (also a step summary). |
+
+The action uploads the base artifact directory automatically
+(`upload-artifacts: true`).
+
+---
+
+## Exit codes
+
+| Code | Meaning |
+|---:|---|
+| `0` | Allow (a warning alone does not fail unless requested). |
+| `10` | Warning and `--fail-on-warn`/`--exit-on warn`. |
+| `20` | Blocked by the gate, daily cap, or model chain. |
+| `21` | Post-run delta exceeded `gate.runDelta` with `action: block`. |
+| `30` | Usage unavailable and `gate.onUsageError: block`. |
+| `124` | `opencode` timed out (process group killed). |
+
+---
+
+## Security
+
+- Prefer `opencode-api-key: ${{ secrets.OPENCODE_API_KEY }}`; the CLI writes it
+  to `auth.json` with mode `0600` and never logs it. It also emits
+  `::add-mask::` when running under Actions.
+- Artifacts may contain repository code and model output. Do not upload them
+  from private repos to destinations you do not control.
+- The action builds the CLI from the pinned action ref and installs
+  `@opencode/cli` from npm. Pin both (`@<tag>` and `opencode-version`) for a
+  fully reproducible supply chain.
+- `usage`/`gate` need only the usage endpoint. `run` needs the OpenCode model
+  API. Both use the same key.
+
+---
+
+## Development
+
+```bash
+nix develop            # Go, gopls, golangci-lint, just, jq
+just test              # go test ./... -race
+just build             # ./bin/opencode-ci
+nix build .#opencode-ci
+nix flake check --no-build
+```
+
+Layout and design notes: [`docs/architecture.md`](docs/architecture.md).
+Configuration reference: [`docs/configuration.md`](docs/configuration.md).
+
+## License
+
+MIT — see [`LICENSE`](LICENSE).

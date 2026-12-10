@@ -1,0 +1,259 @@
+name: opencode-ci
+description: Budget-aware headless OpenCode for CI — usage gate, model fallback, artifacts.
+author: Sean Cairns
+branding:
+  icon: shield
+  color: purple
+
+inputs:
+  command:
+    description: "Command to run: run, gate, or usage."
+    required: false
+    default: run
+  prompt:
+    description: "Inline prompt text (mutually exclusive with prompt-file/prompt-template)."
+    required: false
+    default: ""
+  prompt-file:
+    description: "Path to a prompt file."
+    required: false
+    default: ""
+  prompt-template:
+    description: "Template name (built-in or from prompt-dir)."
+    required: false
+    default: ""
+  prompt-dir:
+    description: "Directory searched for prompt templates."
+    required: false
+    default: prompts
+  vars:
+    description: "Newline-separated template variables (key=value)."
+    required: false
+    default: ""
+  context:
+    description: "Newline-separated files to inject as repository context."
+    required: false
+    default: ""
+  diff:
+    description: "Path to a diff file to inject."
+    required: false
+    default: ""
+  model:
+    description: "Explicit model (skips chain resolution)."
+    required: false
+    default: ""
+  agent:
+    description: "OpenCode agent name."
+    required: false
+    default: ""
+  config:
+    description: "Path to .opencode-ci.json."
+    required: false
+    default: ""
+  artifacts-dir:
+    description: "Artifact directory."
+    required: false
+    default: .opencode-ci
+  timeout:
+    description: "Wall-clock timeout for a run (Go duration, e.g. 30m)."
+    required: false
+    default: ""
+  max-context-bytes:
+    description: "Per-file context truncation limit."
+    required: false
+    default: ""
+  opencode-api-key:
+    description: "OpenCode Go/Zen API key. Pass secrets.OPENCODE_API_KEY."
+    required: false
+    default: ""
+  key-env:
+    description: "Comma-separated env var names the CLI should try for the key."
+    required: false
+    default: OPENCODE_API_KEY
+  exit-on:
+    description: "Exit non-zero on block|warn|never."
+    required: false
+    default: block
+  fail-on-warn:
+    description: "Treat a warning as a non-zero exit."
+    required: false
+    default: "false"
+  install-opencode:
+    description: "Install the opencode CLI with npm."
+    required: false
+    default: "true"
+  opencode-version:
+    description: "opencode npm version (or 'latest')."
+    required: false
+    default: latest
+  setup-go:
+    description: "Run actions/setup-go before building the CLI."
+    required: false
+    default: "true"
+  go-version:
+    description: "Go toolchain version used to build the CLI."
+    required: false
+    default: "1.23"
+  extra-args:
+    description: "Extra trusted arguments appended to opencode-ci."
+    required: false
+    default: ""
+  upload-artifacts:
+    description: "Upload the artifact directory after the run."
+    required: false
+    default: "true"
+  artifact-name:
+    description: "Artifact name. Defaults to opencode-ci-<run>-<job>."
+    required: false
+    default: ""
+
+outputs:
+  decision:
+    description: "Gate decision: allow, warn, or block."
+    value: ${{ steps.run.outputs.decision }}
+  should_run:
+    description: "Whether the gate permits a run."
+    value: ${{ steps.run.outputs.should_run }}
+  reason:
+    description: "First gate reason."
+    value: ${{ steps.run.outputs.reason }}
+  exit_code:
+    description: "opencode exit code (run command)."
+    value: ${{ steps.run.outputs.exit_code }}
+  model:
+    description: "Resolved model."
+    value: ${{ steps.run.outputs.model }}
+  session_id:
+    description: "opencode session id."
+    value: ${{ steps.run.outputs.session_id }}
+  monthly_percent:
+    description: "Monthly usage percent after the gate."
+    value: ${{ steps.run.outputs.monthly_percent }}
+  monthly_delta:
+    description: "Monthly percentage points consumed by this run."
+    value: ${{ steps.run.outputs.monthly_delta }}
+  run_dir:
+    description: "Artifact directory for this run."
+    value: ${{ steps.run.outputs.run_dir }}
+  response_file:
+    description: "Path to the captured assistant response (Markdown)."
+    value: ${{ steps.run.outputs.response_file }}
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Go
+      if: inputs.setup-go == 'true'
+      uses: actions/setup-go@v5
+      with:
+        go-version: ${{ inputs.go-version }}
+        cache: false
+
+    - name: Build opencode-ci
+      shell: bash
+      run: |
+        set -euo pipefail
+        bin="${RUNNER_TEMP}/opencode-ci"
+        ( cd "$GITHUB_ACTION_PATH" && CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o "$bin" ./cmd/opencode-ci )
+        echo "OPENCODE_CI_BIN=$bin" >> "$GITHUB_ENV"
+        "$bin" version
+
+    - name: Install opencode
+      if: inputs.install-opencode == 'true'
+      shell: bash
+      env:
+        OPENCODE_VERSION: ${{ inputs.opencode-version }}
+      run: |
+        set -euo pipefail
+        if [ "$OPENCODE_VERSION" = "latest" ] || [ -z "$OPENCODE_VERSION" ]; then
+          npm install -g @opencode/cli
+        else
+          npm install -g "@opencode/cli@${OPENCODE_VERSION}"
+        fi
+        opencode --version
+
+    - name: Run opencode-ci
+      id: run
+      shell: bash
+      env:
+        OPENCODE_API_KEY: ${{ inputs.opencode-api-key }}
+        INPUT_COMMAND: ${{ inputs.command }}
+        INPUT_PROMPT: ${{ inputs.prompt }}
+        INPUT_PROMPT_FILE: ${{ inputs.prompt-file }}
+        INPUT_PROMPT_TEMPLATE: ${{ inputs.prompt-template }}
+        INPUT_PROMPT_DIR: ${{ inputs.prompt-dir }}
+        INPUT_VARS: ${{ inputs.vars }}
+        INPUT_CONTEXT: ${{ inputs.context }}
+        INPUT_DIFF: ${{ inputs.diff }}
+        INPUT_MODEL: ${{ inputs.model }}
+        INPUT_AGENT: ${{ inputs.agent }}
+        INPUT_CONFIG: ${{ inputs.config }}
+        INPUT_ARTIFACTS_DIR: ${{ inputs.artifacts-dir }}
+        INPUT_TIMEOUT: ${{ inputs.timeout }}
+        INPUT_MAX_CONTEXT_BYTES: ${{ inputs.max-context-bytes }}
+        INPUT_KEY_ENV: ${{ inputs.key-env }}
+        INPUT_EXIT_ON: ${{ inputs.exit-on }}
+        INPUT_FAIL_ON_WARN: ${{ inputs.fail-on-warn }}
+        INPUT_EXTRA_ARGS: ${{ inputs.extra-args }}
+      run: |
+        set -euo pipefail
+
+        args=("$INPUT_COMMAND")
+        if [ -n "$INPUT_CONFIG" ]; then args+=(--config "$INPUT_CONFIG"); fi
+
+        case "$INPUT_COMMAND" in
+          run)
+            if [ -n "$INPUT_PROMPT" ]; then args+=(--prompt "$INPUT_PROMPT"); fi
+            if [ -n "$INPUT_PROMPT_FILE" ]; then args+=(--prompt-file "$INPUT_PROMPT_FILE"); fi
+            if [ -n "$INPUT_PROMPT_TEMPLATE" ]; then args+=(--prompt-template "$INPUT_PROMPT_TEMPLATE"); fi
+            if [ -n "$INPUT_PROMPT_DIR" ]; then args+=(--prompt-dir "$INPUT_PROMPT_DIR"); fi
+            if [ -n "$INPUT_DIFF" ]; then args+=(--diff "$INPUT_DIFF"); fi
+            if [ -n "$INPUT_VARS" ]; then
+              while IFS= read -r line; do
+                if [ -n "$line" ]; then args+=(--var "$line"); fi
+              done <<< "$INPUT_VARS"
+            fi
+            if [ -n "$INPUT_CONTEXT" ]; then
+              while IFS= read -r line; do
+                if [ -n "$line" ]; then args+=(--context "$line"); fi
+              done <<< "$INPUT_CONTEXT"
+            fi
+            if [ -n "$INPUT_MODEL" ]; then args+=(--model "$INPUT_MODEL"); fi
+            if [ -n "$INPUT_AGENT" ]; then args+=(--agent "$INPUT_AGENT"); fi
+            if [ -n "$INPUT_TIMEOUT" ]; then args+=(--timeout "$INPUT_TIMEOUT"); fi
+            if [ -n "$INPUT_MAX_CONTEXT_BYTES" ]; then args+=(--max-context-bytes "$INPUT_MAX_CONTEXT_BYTES"); fi
+            if [ -n "$INPUT_ARTIFACTS_DIR" ]; then args+=(--artifacts-dir "$INPUT_ARTIFACTS_DIR"); fi
+            args+=(--exit-on "$INPUT_EXIT_ON")
+            if [ "$INPUT_FAIL_ON_WARN" = "true" ]; then args+=(--fail-on-warn); fi
+            ;;
+          gate)
+            if [ -n "$INPUT_KEY_ENV" ]; then args+=(--key-env "$INPUT_KEY_ENV"); fi
+            args+=(--exit-on "$INPUT_EXIT_ON")
+            if [ "$INPUT_FAIL_ON_WARN" = "true" ]; then args+=(--fail-on-warn); fi
+            ;;
+          usage)
+            if [ -n "$INPUT_KEY_ENV" ]; then args+=(--key-env "$INPUT_KEY_ENV"); fi
+            args+=(--json)
+            ;;
+          *)
+            echo "opencode-ci: unknown command '$INPUT_COMMAND' (want run|gate|usage)" >&2
+            exit 2
+            ;;
+        esac
+
+        if [ -n "$INPUT_EXTRA_ARGS" ]; then
+          # Trusted input: split on whitespace into separate arguments.
+          read -r -a extra <<< "$INPUT_EXTRA_ARGS"
+          args+=("${extra[@]}")
+        fi
+
+        "$OPENCODE_CI_BIN" "${args[@]}"
+
+    - name: Upload artifacts
+      if: always() && inputs.upload-artifacts == 'true'
+      uses: actions/upload-artifact@v4
+      with:
+        name: ${{ inputs.artifact-name != '' && inputs.artifact-name || format('opencode-ci-{0}-{1}', github.run_id, github.job) }}
+        path: ${{ inputs.artifacts-dir }}
+        if-no-files-found: ignore
+        retention-days: 14

@@ -1,0 +1,152 @@
+package runner
+
+import (
+	"context"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func writeScript(t *testing.T, body string) string {
+	t.Helper()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "opencode")
+	if err := os.WriteFile(path, []byte("#!/bin/sh\n"+body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestRunCapturesAndParses(t *testing.T) {
+	script := writeScript(t, `
+printf '%s\n' "$@" > "$ARGS_FILE"
+cat <<'EOF'
+{"type":"session","sessionID":"ses_123"}
+{"type":"text","text":"hello"}
+{"type":"error","message":"boom"}
+{"type":"message","cost":0.0125,"tokens":{"input":10,"output":20}}
+EOF
+exit 3
+`)
+	dir := t.TempDir()
+	argsFile := filepath.Join(dir, "args.txt")
+	res, err := Run(context.Background(), Options{
+		Binary:       script,
+		Args:         []string{"--foo", "bar"},
+		Prompt:       "do the thing",
+		Model:        "opencode-go/test",
+		Agent:        "build",
+		Format:       "json",
+		Archived:     true,
+		Auto:         true,
+		Timeout:      5 * time.Second,
+		ArtifactsDir: dir,
+		Env:          []string{"ARGS_FILE=" + argsFile},
+		Stdout:       io.Discard,
+		Stderr:       io.Discard,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.ExitCode != 3 {
+		t.Fatalf("want exit 3, got %d", res.ExitCode)
+	}
+	if res.SessionID != "ses_123" {
+		t.Fatalf("want session id, got %q", res.SessionID)
+	}
+	if res.Events != 4 {
+		t.Fatalf("want 4 events, got %d", res.Events)
+	}
+	if res.Cost != 0.0125 {
+		t.Fatalf("want cost 0.0125, got %v", res.Cost)
+	}
+	if res.Tokens["input"] != 10 || res.Tokens["output"] != 20 {
+		t.Fatalf("unexpected tokens %+v", res.Tokens)
+	}
+	if len(res.Errors) != 1 || res.Errors[0] != "boom" {
+		t.Fatalf("unexpected errors %+v", res.Errors)
+	}
+	if res.Response != "hello" {
+		t.Fatalf("unexpected response %q", res.Response)
+	}
+	if res.ResponsePath == "" {
+		t.Fatal("response artifact path missing")
+	}
+	if data, err := os.ReadFile(res.ResponsePath); err != nil || !strings.Contains(string(data), "hello") {
+		t.Fatalf("response artifact missing content: %v %q", err, data)
+	}
+
+	data, err := os.ReadFile(argsFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"run", "--format", "json", "--archived", "--auto", "--model", "opencode-go/test", "--agent", "build", "--foo", "bar", "do the thing"}
+	got := strings.Split(strings.TrimRight(string(data), "\n"), "\n")
+	if strings.Join(got, "\x00") != strings.Join(want, "\x00") {
+		t.Fatalf("arg order mismatch:\n got: %q\nwant: %q", got, want)
+	}
+
+	if _, err := os.Stat(res.PromptPath); err != nil {
+		t.Fatalf("prompt artifact missing: %v", err)
+	}
+	if _, err := os.Stat(res.EventsPath); err != nil {
+		t.Fatalf("events artifact missing: %v", err)
+	}
+}
+
+func TestRunTimeoutKillsProcessGroup(t *testing.T) {
+	script := writeScript(t, "sleep 30\n")
+	dir := t.TempDir()
+	start := time.Now()
+	res, err := Run(context.Background(), Options{
+		Binary:       script,
+		Prompt:       "x",
+		Timeout:      150 * time.Millisecond,
+		ArtifactsDir: dir,
+		Stdout:       io.Discard,
+		Stderr:       io.Discard,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.TimedOut || res.ExitCode != 124 {
+		t.Fatalf("want timeout/124, got timedOut=%v exit=%d", res.TimedOut, res.ExitCode)
+	}
+	if elapsed := time.Since(start); elapsed > 5*time.Second {
+		t.Fatalf("timeout did not kill promptly: %s", elapsed)
+	}
+}
+
+func TestParseEventsIgnoresMalformedLines(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "events.ndjson")
+	body := "not json\n{\"type\":\"text\"}\n{\"broken\"\n"
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s, err := ParseEvents(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Events != 1 || s.Types["text"] != 1 {
+		t.Fatalf("unexpected summary %+v", s)
+	}
+}
+
+func TestWriteResult(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "run.json")
+	if err := WriteResult(path, &Result{ExitCode: 0, SessionID: "s"}); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), `"sessionId": "s"`) {
+		t.Fatalf("unexpected result json: %s", data)
+	}
+}

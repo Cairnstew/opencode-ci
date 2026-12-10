@@ -1,0 +1,164 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/Cairnstew/opencode-ci/main/schema/opencode-ci.schema.json",
+  "title": "opencode-ci configuration",
+  "description": "Policy for budget-aware headless OpenCode in CI. Percent values are 0..100.",
+  "type": "object",
+  "properties": {
+    "$schema": { "type": "string" },
+    "apiUrl": {
+      "type": "string",
+      "format": "uri",
+      "description": "Usage endpoint. Defaults to the OpenCode Go usage API."
+    },
+    "keyEnv": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "Environment variables tried in order for the API key."
+    },
+    "artifactsDir": {
+      "type": "string",
+      "description": "Base directory for run artifacts."
+    },
+    "opencode": {
+      "type": "object",
+      "properties": {
+        "binary": { "type": "string" },
+        "args": { "type": "array", "items": { "type": "string" } }
+      },
+      "additionalProperties": false
+    },
+    "gate": { "$ref": "#/$defs/gate" },
+    "chains": {
+      "type": "object",
+      "description": "Named ordered fallback chains. `default` is required for chain resolution.",
+      "additionalProperties": {
+        "type": "array",
+        "items": { "$ref": "#/$defs/chainEntry" }
+      }
+    },
+    "run": { "$ref": "#/$defs/run" }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "percent": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 100
+    },
+    "windowPolicy": {
+      "type": "object",
+      "properties": {
+        "soft": { "$ref": "#/$defs/percent" },
+        "hard": { "$ref": "#/$defs/percent" }
+      },
+      "additionalProperties": false
+    },
+    "pace": {
+      "type": "object",
+      "properties": {
+        "enable": { "type": "boolean" },
+        "window": { "enum": ["monthly", "weekly"] },
+        "floor": { "$ref": "#/$defs/percent" },
+        "buffer": { "type": "number", "minimum": 0 }
+      },
+      "additionalProperties": false
+    },
+    "daily": {
+      "type": "object",
+      "properties": {
+        "enable": { "type": "boolean" },
+        "ledger": { "type": "string" },
+        "window": { "enum": ["monthly", "weekly"] },
+        "soft": { "type": "number", "minimum": 0 },
+        "hard": { "type": "number", "minimum": 0 }
+      },
+      "additionalProperties": false
+    },
+    "runDelta": {
+      "type": "object",
+      "properties": {
+        "maxMonthlyPercent": { "$ref": "#/$defs/percent" },
+        "action": { "enum": ["warn", "block"] }
+      },
+      "additionalProperties": false
+    },
+    "gate": {
+      "type": "object",
+      "properties": {
+        "onUsageError": { "enum": ["block", "warn", "allow"] },
+        "windows": {
+          "type": "object",
+          "properties": {
+            "rolling": { "$ref": "#/$defs/windowPolicy" },
+            "weekly": { "$ref": "#/$defs/windowPolicy" },
+            "monthly": { "$ref": "#/$defs/windowPolicy" }
+          },
+          "additionalProperties": false
+        },
+        "pace": { "$ref": "#/$defs/pace" },
+        "daily": { "$ref": "#/$defs/daily" },
+        "runDelta": { "$ref": "#/$defs/runDelta" }
+      },
+      "additionalProperties": false
+    },
+    "budget": {
+      "type": "object",
+      "properties": {
+        "windows": {
+          "type": "array",
+          "items": { "enum": ["weekly", "monthly"] },
+          "uniqueItems": true
+        },
+        "sliceHours": { "type": "number", "minimum": 0 }
+      },
+      "additionalProperties": false
+    },
+    "pacing": {
+      "type": "object",
+      "properties": {
+        "enable": { "type": "boolean" },
+        "mode": { "enum": ["elapsed", "budget"] },
+        "floor": { "$ref": "#/$defs/percent" },
+        "buffer": { "type": "number", "minimum": 0 },
+        "budget": { "$ref": "#/$defs/budget" }
+      },
+      "additionalProperties": false
+    },
+    "chainEntry": {
+      "type": "object",
+      "properties": {
+        "model": { "type": "string" },
+        "blockedTerminal": { "type": "boolean" },
+        "maxRollingPercent": { "$ref": "#/$defs/percent" },
+        "maxWeeklyPercent": { "$ref": "#/$defs/percent" },
+        "maxMonthlyPercent": { "$ref": "#/$defs/percent" },
+        "pacing": { "$ref": "#/$defs/pacing" }
+      },
+      "additionalProperties": false,
+      "oneOf": [
+        { "required": ["model"] },
+        { "required": ["blockedTerminal"] }
+      ]
+    },
+    "run": {
+      "type": "object",
+      "properties": {
+        "timeout": {
+          "type": "string",
+          "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$"
+        },
+        "agent": { "type": "string" },
+        "model": { "type": "string" },
+        "format": { "enum": ["json", "default"] },
+        "archived": { "type": "boolean" },
+        "auto": { "type": "boolean" },
+        "maxContextBytes": { "type": "integer", "minimum": 0 },
+        "authProvider": { "type": "string" },
+        "decisionLog": { "type": "string" },
+        "sliceFile": { "type": "string" }
+      },
+      "additionalProperties": false
+    }
+  }
+}

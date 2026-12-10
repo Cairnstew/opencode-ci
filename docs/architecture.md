@@ -1,0 +1,147 @@
+# Architecture
+
+`opencode-ci` is a single Go binary with no third-party dependencies, packaged
+in a Nix flake and shipped as a composite GitHub Action.
+
+## Layout
+
+```
+cmd/opencode-ci/          main: os.Exit(cli.Run(...))
+internal/
+  cli/                    command dispatch, flag parsing, rendering
+  config/                 .opencode-ci.json discovery, defaults, validation
+  usage/                  usage API client, key resolution, auth.json
+  gate/                   threshold/pace/ledger evaluation, ledger I/O
+  chain/                  model fallback resolution, slice snapshots, decision log
+  runner/                 opencode process execution, artifacts, NDJSON parsing
+  prompt/                 frontmatter + text/template, built-ins, lint rules
+  github/                 GITHUB_OUTPUT, step summary, annotations, masks
+  logx/                   structured, redacting logger
+  version/                build identity
+prompts -> internal/prompt/builtin
+schema/                   JSON Schema for the config
+action.yml                composite GitHub Action
+flake.nix                 package, devShell, checks, overlay
+```
+
+Each package has one reason to exist and depends only on the packages to its
+right in this list. There are no cycles.
+
+## Data flow
+
+```
+config.Load ──▶ cli.run
+                  │
+                  ├─ usage.ResolveKey ──▶ usage.Client.Fetch ──▶ Snapshot
+                  │
+                  ├─ gate.Evaluate(Snapshot, Policy, ledger) ──▶ Result
+                  │        └─ writes GITHUB_OUTPUT / summary / annotations
+                  │
+                  ├─ chain.Resolve(Snapshot, chain, slice) ──▶ model
+                  │        └─ appends model-select.log
+                  │
+                  ├─ usage.EnsureAuth(auth.json, key)
+                  │
+                  ├─ prompt.Render(template, vars, context, diff)
+                  │
+                  ├─ runner.Run(opencode, prompt, model, timeout)
+                  │        └─ events.ndjson, prompt.md, response.md, stderr.log
+                  │
+                  └─ post-run snapshot ──▶ deltas ──▶ ledger + runDelta guard
+```
+
+`gate` and `run` share the evaluation path. `run` additionally resolves a model
+and executes; `gate` stops at the decision.
+
+## Design decisions
+
+**Go, standard library only.** The tool runs on a bare GitHub runner and in a
+Nix build. Zero dependencies means no `vendorHash` churn, no supply-chain
+surface for the CLI itself, and trivial cross-compilation. Parsing, templating,
+HTTP, JSON and process control are all stdlib.
+
+**Percent thresholds, not dollars.** The OpenCode usage endpoint exposes only
+percentages. Inventing a dollar conversion would be a guess that silently drifts
+when pricing changes. The gate is honest about its unit; the docs say so.
+
+**Gate before model selection.** A model chain cannot save budget on its own: if
+every rung is over its cap, the correct action is not to run. The gate is the
+outer guard; the chain is the inner quality/cost dial.
+
+**The chain's last entry is the safety net.** Validation enforces that it is
+either cap-free (degrade and keep working) or `blockedTerminal` (stop rather
+than run uncapped). This mirrors the nixos-config selector, where the same rule
+prevented "exhausted chain silently runs a paid model with no enforcement".
+
+**Pace, not a fake daily counter.** OpenCode has no daily window. The elapsed
+pace cap is stateless, correct for a fixed 30-day window, and prevents
+front-loading. The optional ledger adds a real daily cap when it can be
+persisted, with explicit documentation that ephemeral runners make it
+best-effort.
+
+**Auth via `auth.json`, not a bespoke provider config.** opencode already knows
+how to read `opencode-go` credentials. `run` merges one entry atomically and
+preserves everything else, so it behaves the same as a developer's machine.
+
+**Artifacts are first-class.** The prompt, raw events, stderr, response, gate
+decision and usage snapshots are written per run. Debugging an autonomous run
+without its exact input is guesswork.
+
+**Logs to stderr, machine output to stdout.** `--json` output and artifacts can
+be piped; human diagnostics never contaminate them. Secrets are redacted in the
+logger and masked in Actions.
+
+**The action builds from its own ref.** No release is required to use the
+action, and the CLI version always matches the action version. Users who want a
+faster start can build once in a prior step or pin a release; the composite
+action's `setup-go` input makes the build explicit.
+
+## Relationship to nixos-config
+
+The following behaviour is a direct port:
+
+| nixos-config | opencode-ci |
+|---|---|
+| `opencode-go-usage` (`usage.nix`) | `internal/usage` |
+| `model-select.jq` + `model-select.sh` | `internal/chain` |
+| `fallback.nix` validation rules | `chain.Validate` |
+| elapsed/budget pacing semantics | `chain.paceFor`, `gate.evaluatePace` |
+| `blockedTerminal` and cap-free safety net | `chain.degradeOrBlock` |
+| decision log | `chain.AppendDecisionLog` |
+
+Differences:
+
+- The nixos-config selector consumes a 5-minute-refreshed cache; the CI tool
+  fetches on demand (and can read a cache with `--offline`).
+- nixos-config wires model injection into the opencode wrapper; CI passes
+  `--model` explicitly to `opencode run`.
+- The CI tool adds the outer gate, GitHub integration, artifacts, prompt
+  templates, and the optional daily ledger.
+- Budget pacing degrades to static caps when its slice snapshot is absent, which
+  is the common case on a fresh non-Nix runner.
+
+## Testing
+
+Three levels, all runnable with `go test ./...`:
+
+1. **Unit**: table tests for gate thresholds, pace math, budget slices, chain
+   degradation, JSON output formatting, prompt lint rules, auth merging.
+2. **Process**: `runner` tests execute a fake `opencode` shell script to verify
+   argument order, NDJSON parsing, response extraction, and that a timeout kills
+   the process group.
+3. **CLI integration**: `cli_test.go` drives `cli.Run` with real flags and
+   fixtures, asserting exit codes and outputs.
+
+The Nix package runs the same suite in its `checkPhase`, so `nix build` is also
+a test run.
+
+## Extension points
+
+- New gate guard: add a field to `gate.Policy`, evaluate it in `gate.Evaluate`,
+  add a table test, and surface it in `gateOutputs`.
+- New chain rule: extend `chain.Entry`, `chain.Validate`, and
+  `chain.entryEligible`.
+- New command: add a file in `internal/cli`, dispatch in `cli.Run`, document it
+  in the README command table.
+- New prompt rule: add it to `prompt.Lint` and to the table in
+  `docs/efficiency.md`.

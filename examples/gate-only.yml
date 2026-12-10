@@ -1,0 +1,37 @@
+# Cheapest useful integration: gate paid work before a job that would spend.
+#
+# `exit-on: never` makes the gate a data-only step; the job then decides from
+# `should_run`. Use `exit-on: block` instead if a blocked gate should fail CI.
+name: opencode gate
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check usage budget
+        id: gate
+        uses: Cairnstew/opencode-ci@main
+        with:
+          command: gate
+          opencode-api-key: ${{ secrets.OPENCODE_API_KEY }}
+          exit-on: never
+
+      - name: Report
+        run: |
+          echo "decision:  ${{ steps.gate.outputs.decision }}"
+          echo "should_run: ${{ steps.gate.outputs.should_run }}"
+          echo "reason:     ${{ steps.gate.outputs.reason }}"
+          echo "monthly:    ${{ steps.gate.outputs.monthly_percent }}%"
+
+      - name: Skip paid work
+        if: steps.gate.outputs.should_run != 'true'
+        run: echo "Monthly/weekly/rolling budget is exhausted; skipping."

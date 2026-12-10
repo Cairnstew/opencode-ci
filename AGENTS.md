@@ -1,0 +1,69 @@
+# AGENTS.md — working in opencode-ci
+
+This repository is a standalone Go CLI plus a composite GitHub Action. It is
+*not* a NixOS module; the flake only packages the binary and provides a dev
+shell.
+
+## Read first
+
+- `README.md` — user-facing behaviour and the budget model.
+- `docs/architecture.md` — package boundaries and data flow.
+- `docs/gate.md` — decision procedure and exit codes.
+- `docs/configuration.md` — every config field.
+
+## Commands
+
+```bash
+nix develop                      # toolchain
+just test                        # go test ./... -race -count=1
+just build                       # ./bin/opencode-ci
+nix build .#opencode-ci
+nix flake check --no-build
+./bin/opencode-ci prompt lint prompts/ --strict
+```
+
+Go is not installed globally on the author's machine; use `nix shell nixpkgs#go`
+(or `nix develop`) and set `CGO_ENABLED=0` when building outside the dev shell.
+
+## Invariants
+
+1. **No third-party Go dependencies.** The binary must build with
+   `vendorHash = null`. If a dependency is unavoidable, update `flake.nix` and
+   the architecture doc in the same PR.
+2. **Don't break the safety-net rule.** A chain's last entry is cap-free or
+   `blockedTerminal`; `chain.Validate` enforces it. Never allow a capped
+   terminal.
+3. **Percentages only.** The usage API has no dollar amounts. Do not introduce
+   a dollar conversion into gate or chain logic.
+4. **stdout is machine output.** Logs and human diagnostics go to stderr.
+5. **Secrets are registered** with `logx.AddSecret`/`github.Mask`; never print
+   them.
+6. **Prompts are linted.** Any template change must pass
+   `opencode-ci prompt lint --strict`.
+7. **Subagents are not used here** (this repo is small); just work directly.
+
+## Where to change what
+
+| Change | Files |
+|---|---|
+| Gate thresholds / guards | `internal/gate/gate.go`, `gate_test.go`, `docs/gate.md` |
+| Model chain rules | `internal/chain/chain.go`, `chain_test.go`, `docs/configuration.md` |
+| Config fields/defaults | `internal/config/config.go`, `config_test.go`, `schema/opencode-ci.schema.json`, `docs/configuration.md` |
+| opencode invocation | `internal/runner/runner.go`, `runner_test.go` |
+| Prompt templates/rules | `internal/prompt/builtin/*.md`, `internal/prompt/prompt.go`, `docs/efficiency.md` |
+| GitHub outputs | `internal/github/github.go`, `internal/cli/*_cmd.go`, `action.yml` |
+| Packaging | `flake.nix`, `.goreleaser.yaml` |
+
+## Testing expectations
+
+- Every bug fix gets a regression test that fails against the old behaviour.
+  Name the failure mode in the test or a comment.
+- `runner` tests use a fake `opencode` shell script; keep them hermetic (no
+  network, `io.Discard` for output).
+- CLI tests call `cli.Run` directly with fixtures and assert exit codes.
+- Do not add tests that call the real usage API.
+
+## Commits
+
+Conventional prefixes; one logical change per commit. The repository is public
+and CI runs on push.

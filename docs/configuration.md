@@ -1,0 +1,144 @@
+# Configuration
+
+The policy lives in `.opencode-ci.json`. Every field is optional; omitted fields
+keep the built-in default. The JSON schema is
+[`schema/opencode-ci.schema.json`](../schema/opencode-ci.schema.json).
+
+## Discovery
+
+Highest precedence first:
+
+1. `--config <path>`
+2. `$OPENCODE_CI_CONFIG`
+3. `./.opencode-ci.json`
+4. `./.github/opencode-ci.json`
+5. `$XDG_CONFIG_HOME/opencode-ci/config.json`
+6. built-in defaults
+
+Environment overrides (applied after the file):
+
+| Variable | Field |
+|---|---|
+| `OPENCODE_CI_API_URL` | `apiUrl` |
+| `OPENCODE_CI_KEY_ENV` | `keyEnv` (comma-separated) |
+| `OPENCODE_CI_ARTIFACTS_DIR` | `artifactsDir` |
+| `OPENCODE_CI_TIMEOUT` | `run.timeout` |
+| `OPENCODE_CI_MODEL` | `run.model` |
+| `OPENCODE_CI_AGENT` | `run.agent` |
+| `OPENCODE_CI_OPENCODE_BIN` | `opencode.binary` |
+| `OPENCODE_CI_LOG_LEVEL` | log level (`debug`, `info`, `warn`, `error`) |
+| `OPENCODE_CI_LOG_FORMAT` | `json` for JSON logs |
+
+## Key resolution
+
+The API key is resolved in this order:
+
+1. `--key`
+2. `--key-file`
+3. the first non-empty variable in `keyEnv` (default
+   `OPENCODE_API_KEY`, `OPENCODE_GO_API_KEY`, `OPENCODE_ZEN_API_KEY`)
+4. `$XDG_DATA_HOME/opencode/auth.json`, trying `opencode-go`, then
+   `opencode-zen`, then `opencode`
+
+`run` reuses the resolved key to write `auth.json` for opencode itself (unless
+`--no-auth`). Existing entries are preserved; the file is written atomically
+with mode `0600`.
+
+## Full reference
+
+### Top level
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `apiUrl` | string | `https://opencode.ai/zen/go/v1/usage` | Usage endpoint. |
+| `keyEnv` | string[] | `["OPENCODE_API_KEY", "OPENCODE_GO_API_KEY", "OPENCODE_ZEN_API_KEY"]` | Key env fallbacks. |
+| `artifactsDir` | string | `.opencode-ci` | Base artifact directory. |
+| `opencode.binary` | string | `opencode` | Binary to execute. |
+| `opencode.args` | string[] | `[]` | Reserved for future default args. |
+| `gate` | object | see below | Gate policy. |
+| `chains` | object | see below | Named model chains. |
+| `run` | object | see below | Headless run defaults. |
+
+### `gate`
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `onUsageError` | `block`\|`warn`\|`allow` | `block` | Action when usage is unavailable. |
+| `windows.rolling` | `{soft,hard}` | `{70,85}` | 5-hour rolling window. |
+| `windows.weekly` | `{soft,hard}` | `{75,90}` | Weekly window. |
+| `windows.monthly` | `{soft,hard}` | `{80,95}` | Monthly window. |
+| `pace.enable` | bool | `true` | Enable the elapsed-time cap. |
+| `pace.window` | `monthly`\|`weekly` | `monthly` | Window the pace term applies to. |
+| `pace.floor` | number | `5` | Pace is inert below this elapsed percent. |
+| `pace.buffer` | number | `10` | Allowed lead over elapsed percent. |
+| `daily.enable` | bool | `false` | Enforce a per-UTC-day ledger cap. |
+| `daily.ledger` | string | `.opencode-ci/ledger.jsonl` | Ledger path. |
+| `daily.window` | `monthly`\|`weekly` | `monthly` | Which window's deltas are summed. |
+| `daily.soft` / `daily.hard` | number | `3` / `5` | Daily percentage-point thresholds. |
+| `runDelta.maxMonthlyPercent` | number | `0` (off) | Flag a single run above this monthly delta. |
+| `runDelta.action` | `warn`\|`block` | `warn` | What to do when the delta is exceeded. |
+
+Percent thresholds must be `0..100`; `soft <= hard` is enforced. `0` is a valid
+threshold (block immediately), so use `null`/omit to disable a threshold.
+
+### `chains`
+
+A map of chain name to an ordered array of entries. `default` is used when the
+requested agent has no chain of its own.
+
+Entry fields:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `model` | string | Model id (`provider/model-id`). |
+| `blockedTerminal` | bool | Last-entry marker: exhaustion is a hard block. Must not set `model`. |
+| `maxRollingPercent` | number | Static cap for the rolling window. |
+| `maxWeeklyPercent` | number | Static cap for the weekly window. |
+| `maxMonthlyPercent` | number | Static cap for the monthly window. |
+| `pacing.enable` | bool | Apply a time-scaled cap. Requires a weekly or monthly cap. |
+| `pacing.mode` | `elapsed`\|`budget` | `elapsed` grows with calendar time; `budget` divides remaining usage over remaining slices. |
+| `pacing.floor` | number | Inert below this elapsed percent (default 5). |
+| `pacing.buffer` | number | Lead over elapsed percent (default 10). |
+| `pacing.budget.windows` | string[] | Windows using budget math (default `["monthly"]`). |
+| `pacing.budget.sliceHours` | number | Slice length (default 24). |
+
+Validation rules:
+
+- The last entry must be cap-free **or** `blockedTerminal`.
+- `pacing.enable` requires `maxWeeklyPercent` or `maxMonthlyPercent`.
+- `blockedTerminal` and `model` are mutually exclusive.
+
+### `run`
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `timeout` | duration | `45m` | Wall-clock limit; the process group is killed. |
+| `agent` | string | `build` | OpenCode agent. |
+| `model` | string | `""` | Force a model, skipping chain resolution. |
+| `format` | `json`\|`default` | `json` | `opencode run --format`. |
+| `archived` | bool | `true` | Pass `--archived` (keep CI sessions out of lists). |
+| `auto` | bool | `true` | Pass `--auto` (auto-approve non-denied permissions). |
+| `maxContextBytes` | number | `262144` | Per-file context truncation limit. |
+| `authProvider` | string | `opencode-go` | `auth.json` entry written by `run`. |
+| `decisionLog` | string | `.opencode-ci/model-select.log` | JSONL chain decision log. |
+| `sliceFile` | string | `.opencode-ci/slices.json` | Budget-pacing slice snapshot. |
+
+## Example
+
+See [`examples/opencode-ci.json`](../examples/opencode-ci.json). A minimal
+file that changes only the monthly hard cap:
+
+```json
+{
+  "$schema": "https://raw.githubusercontent.com/Cairnstew/opencode-ci/main/schema/opencode-ci.schema.json",
+  "gate": {
+    "windows": {
+      "monthly": { "soft": 70, "hard": 88 }
+    }
+  }
+}
+```
+
+Nested objects merge with defaults, so the rolling and weekly thresholds above
+remain at `70/85` and `75/90`. A provided `windows.monthly` object replaces that
+window's value wholesale; include both `soft` and `hard` if you set it.

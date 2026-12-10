@@ -1,0 +1,31 @@
+version: "2"
+
+run:
+  timeout: 5m
+
+linters:
+  enable:
+    - govet
+    - ineffassign
+    - staticcheck
+    - unused
+    - misspell
+    - bodyclose
+    - errorlint
+    - errcheck
+  settings:
+    errcheck:
+      # Output writers and deferred closes are intentionally best-effort here:
+      # stdout/stderr failures have no recovery path in a short-lived CLI, and
+      # artifact writes are checked at the call site that matters.
+      exclude-functions:
+        - fmt.Fprint
+        - fmt.Fprintf
+        - fmt.Fprintln
+        - (*os.File).Close
+        - (io.Closer).Close
+
+formatters:
+  enable:
+    - gofmt
+    - goimports

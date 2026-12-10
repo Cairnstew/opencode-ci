@@ -1,0 +1,58 @@
+# Nightly documentation drift check.
+#
+# Scheduled jobs are exactly where a monthly budget runs out silently. The gate
+# makes the job a no-op instead of a failure when the budget is tight.
+name: opencode docs drift
+
+on:
+  schedule:
+    - cron: "17 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  docs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check usage budget
+        id: gate
+        uses: Cairnstew/opencode-ci@main
+        with:
+          command: gate
+          opencode-api-key: ${{ secrets.OPENCODE_API_KEY }}
+          exit-on: never
+
+      - name: Update docs
+        id: run
+        if: steps.gate.outputs.should_run == 'true'
+        uses: Cairnstew/opencode-ci@main
+        with:
+          command: run
+          prompt-template: docs
+          context: |
+            README.md
+            docs/ARCHITECTURE.md
+          artifacts-dir: .opencode-ci/docs
+          timeout: 30m
+          opencode-api-key: ${{ secrets.OPENCODE_API_KEY }}
+
+      - name: Open docs PR
+        if: steps.run.outputs.exit_code == '0'
+        uses: peter-evans/create-pull-request@v7
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          branch: opencode/docs-${{ github.run_id }}
+          title: "docs: nightly drift pass"
+          commit-message: "docs: nightly drift pass (opencode-ci)"
+          body: |
+            Model: `${{ steps.run.outputs.model }}`
+            Monthly usage consumed: `${{ steps.run.outputs.monthly_delta }}pp`.
+          delete-branch: true

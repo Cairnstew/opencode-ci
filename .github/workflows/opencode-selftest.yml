@@ -1,0 +1,61 @@
+name: opencode self-test
+
+# Manual, spend-guarded smoke test of this repository's action.
+# It never runs on push/PR. Enable "confirm-spend" to actually call the API.
+
+on:
+  workflow_dispatch:
+    inputs:
+      command:
+        description: "Command to exercise"
+        type: choice
+        options: [gate, usage, run]
+        default: gate
+      prompt:
+        description: "Prompt for the run command"
+        type: string
+        default: "Reply with exactly: OK"
+      confirm-spend:
+        description: "I understand this may consume OpenCode Go budget"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  selftest:
+    if: inputs.confirm-spend == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check for API key
+        id: key
+        env:
+          KEY: ${{ secrets.OPENCODE_API_KEY }}
+        run: |
+          if [ -z "$KEY" ]; then
+            echo "::warning::OPENCODE_API_KEY is not configured; skipping"
+            echo "present=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Run local action
+        if: steps.key.outputs.present == 'true'
+        uses: ./
+        with:
+          command: ${{ inputs.command }}
+          prompt: ${{ inputs.prompt }}
+          prompt-template: ""
+          artifacts-dir: .opencode-ci
+          exit-on: never
+          fail-on-warn: "false"
+          opencode-api-key: ${{ secrets.OPENCODE_API_KEY }}
+
+      - name: Show artifacts
+        if: always() && steps.key.outputs.present == 'true'
+        run: |
+          find .opencode-ci -maxdepth 3 -type f -print 2>/dev/null || true

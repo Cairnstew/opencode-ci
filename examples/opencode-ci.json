@@ -1,0 +1,67 @@
+{
+  "$schema": "https://raw.githubusercontent.com/Cairnstew/opencode-ci/main/schema/opencode-ci.schema.json",
+  "apiUrl": "https://opencode.ai/zen/go/v1/usage",
+  "keyEnv": ["OPENCODE_API_KEY", "OPENCODE_GO_API_KEY"],
+  "gate": {
+    "onUsageError": "block",
+    "windows": {
+      "rolling": { "soft": 70, "hard": 85 },
+      "weekly": { "soft": 75, "hard": 90 },
+      "monthly": { "soft": 80, "hard": 95 }
+    },
+    "pace": {
+      "enable": true,
+      "window": "monthly",
+      "floor": 5,
+      "buffer": 10
+    },
+    "daily": {
+      "enable": false,
+      "ledger": ".opencode-ci/ledger.jsonl",
+      "window": "monthly",
+      "soft": 3,
+      "hard": 5
+    },
+    "runDelta": {
+      "maxMonthlyPercent": 3,
+      "action": "warn"
+    }
+  },
+  "chains": {
+    "default": [
+      {
+        "model": "opencode-go/deepseek-v4.1-flash",
+        "maxWeeklyPercent": 80,
+        "maxMonthlyPercent": 90,
+        "pacing": { "enable": true, "mode": "budget" }
+      },
+      {
+        "model": "opencode-go/muse-spark-1.3-contributor",
+        "maxWeeklyPercent": 95,
+        "maxMonthlyPercent": 95
+      },
+      { "model": "opencode-go/longcat-2.5-preview-free" }
+    ],
+    "reviewer": [
+      {
+        "model": "opencode-go/deepseek-v4.1-flash",
+        "maxWeeklyPercent": 60,
+        "maxMonthlyPercent": 80,
+        "pacing": { "enable": true, "mode": "budget" }
+      },
+      { "model": "opencode-go/longcat-2.5-preview-free" }
+    ]
+  },
+  "run": {
+    "timeout": "45m",
+    "agent": "build",
+    "format": "json",
+    "archived": true,
+    "auto": true,
+    "maxContextBytes": 262144,
+    "authProvider": "opencode-go",
+    "decisionLog": ".opencode-ci/model-select.log",
+    "sliceFile": ".opencode-ci/slices.json"
+  },
+  "artifactsDir": ".opencode-ci"
+}

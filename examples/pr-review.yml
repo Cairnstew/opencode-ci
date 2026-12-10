@@ -1,0 +1,67 @@
+# Review a pull request with a read-only reviewer agent.
+#
+# The gate runs first so a PR never burns the last of the monthly budget. The
+# diff is generated from the base branch and injected into the review prompt.
+name: opencode review
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: opencode-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check usage budget
+        id: gate
+        uses: Cairnstew/opencode-ci@main
+        with:
+          command: gate
+          opencode-api-key: ${{ secrets.OPENCODE_API_KEY }}
+          exit-on: never
+
+      - name: Build diff
+        if: steps.gate.outputs.should_run == 'true'
+        run: |
+          git diff --no-color "origin/${{ github.base_ref }}...HEAD" > pr.diff
+          wc -l pr.diff
+
+      - name: Review
+        id: review
+        if: steps.gate.outputs.should_run == 'true'
+        uses: Cairnstew/opencode-ci@main
+        with:
+          command: run
+          prompt-template: review
+          diff: pr.diff
+          model: opencode-go/deepseek-v4.1-flash
+          artifacts-dir: .opencode-ci/review
+          timeout: 30m
+          opencode-api-key: ${{ secrets.OPENCODE_API_KEY }}
+
+      - name: Post review comment
+        if: steps.review.outputs.response_file != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh pr comment "${{ github.event.pull_request.number }}" \
+            --body-file "${{ steps.review.outputs.response_file }}"
+
+      - name: Skipped (budget)
+        if: steps.gate.outputs.should_run != 'true'
+        run: |
+          echo "::notice title=opencode review skipped::${{ steps.gate.outputs.reason }}"

@@ -1,0 +1,165 @@
+package usage
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+const fixture = `{
+  "usage": {
+    "rolling": {"percent": 12, "status": "ok", "resetsAt": "2026-12-10T23:00:00Z"},
+    "weekly": {"percent": 34.5, "status": "ok", "resetsAt": "2026-12-14T00:00:00Z"},
+    "monthly": {"percent": 56, "status": "warning", "resetsAt": "2026-12-20T09:25:34.123Z"}
+  }
+}`
+
+func TestParse(t *testing.T) {
+	s, err := Parse([]byte(fixture))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Usage.Rolling.Percent != 12 || s.Usage.Weekly.Percent != 34.5 || s.Usage.Monthly.Percent != 56 {
+		t.Fatalf("unexpected percentages: %+v", s.Usage)
+	}
+	if s.Usage.Monthly.ResetsAt.IsZero() {
+		t.Fatal("resetsAt not parsed")
+	}
+}
+
+func TestParseRejectsOutOfRange(t *testing.T) {
+	bad := strings.Replace(fixture, `"monthly": {"percent": 56`, `"monthly": {"percent": 160`, 1)
+	if _, err := Parse([]byte(bad)); err == nil {
+		t.Fatal("expected out-of-range error")
+	}
+}
+
+func TestClientFetch(t *testing.T) {
+	var gotAuth, gotUA string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAuth = r.Header.Get("Authorization")
+		gotUA = r.Header.Get("User-Agent")
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(fixture))
+	}))
+	defer srv.Close()
+
+	c := NewClient(srv.URL, "secret-key", 5*time.Second)
+	c.UserAgent = "opencode-ci/test"
+	s, err := c.Fetch(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotAuth != "Bearer secret-key" {
+		t.Fatalf("unexpected auth header %q", gotAuth)
+	}
+	if gotUA != "opencode-ci/test" {
+		t.Fatalf("unexpected UA %q", gotUA)
+	}
+	if s.Usage.Monthly.Percent != 56 {
+		t.Fatalf("unexpected monthly %v", s.Usage.Monthly.Percent)
+	}
+	if s.FetchedAt.IsZero() {
+		t.Fatal("fetchedAt not set")
+	}
+}
+
+func TestClientHTTPError(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "nope", http.StatusUnauthorized)
+	}))
+	defer srv.Close()
+	c := NewClient(srv.URL, "k", time.Second)
+	_, err := c.Fetch(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "401") {
+		t.Fatalf("want 401 error, got %v", err)
+	}
+}
+
+func TestResolveKeyPrecedence(t *testing.T) {
+	dir := t.TempDir()
+	keyFile := filepath.Join(dir, "key")
+	if err := os.WriteFile(keyFile, []byte("file-key\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	authFile := filepath.Join(dir, "auth.json")
+	_ = os.WriteFile(authFile, []byte(`{"opencode-go":{"type":"api","key":"auth-key"}}`), 0o600)
+
+	t.Setenv("OPENCODE_API_KEY", "env-key")
+
+	key, source, err := ResolveKey("explicit", keyFile, nil, authFile)
+	if err != nil || key != "explicit" || source != "flag" {
+		t.Fatalf("explicit: %q %q %v", key, source, err)
+	}
+	key, source, err = ResolveKey("", keyFile, nil, authFile)
+	if err != nil || key != "file-key" || source != "key-file" {
+		t.Fatalf("file: %q %q %v", key, source, err)
+	}
+	key, source, err = ResolveKey("", "", []string{"OPENCODE_API_KEY"}, authFile)
+	if err != nil || key != "env-key" || !strings.HasPrefix(source, "env:") {
+		t.Fatalf("env: %q %q %v", key, source, err)
+	}
+	t.Setenv("OPENCODE_API_KEY", "")
+	key, source, err = ResolveKey("", "", nil, authFile)
+	if err != nil || key != "auth-key" || source != "auth.json:opencode-go" {
+		t.Fatalf("auth: %q %q %v", key, source, err)
+	}
+}
+
+func TestEnsureAuthMerges(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "auth.json")
+	if err := os.WriteFile(path, []byte(`{"anthropic":{"type":"api","key":"keep-me"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := EnsureAuth(dir, "opencode-go", "new-key")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != path {
+		t.Fatalf("unexpected path %q", got)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var entries map[string]authEntry
+	if err := json.Unmarshal(data, &entries); err != nil {
+		t.Fatal(err)
+	}
+	if entries["anthropic"].Key != "keep-me" {
+		t.Fatalf("existing entry lost: %+v", entries)
+	}
+	if entries["opencode-go"].Key != "new-key" {
+		t.Fatalf("new entry missing: %+v", entries)
+	}
+	st, _ := os.Stat(path)
+	if st.Mode().Perm() != 0o600 {
+		t.Fatalf("want 0600, got %o", st.Mode().Perm())
+	}
+}
+
+func TestWriteAndLoad(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "usage.json")
+	s, err := Parse([]byte(fixture))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Write(path, s); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Usage.Weekly.Percent != 34.5 {
+		t.Fatalf("round trip lost data: %+v", got.Usage)
+	}
+}

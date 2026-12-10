@@ -1,0 +1,21 @@
+# Build output
+/opencode-ci
+/dist/
+/bin/
+
+# Runtime artifacts (never commit prompts that may contain source/secrets)
+/.opencode-ci/
+
+# Editor / OS
+.DS_Store
+*.swp
+.idea/
+.vscode/
+
+# Go
+*.test
+coverage.out
+
+# Nix build output symlink
+/result
+/result-*
