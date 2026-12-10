@@ -43,7 +43,7 @@ jobs:
         run: CGO_ENABLED=0 go test ./... -race -count=1
 
       - name: Lint
-        uses: golangci/golangci-lint-action@v7
+        uses: golangci/golangci-lint-action@v9
         with:
           version: v2.15.0
 
