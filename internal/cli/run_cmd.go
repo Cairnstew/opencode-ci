@@ -130,7 +130,9 @@ func (a *app) cmdRun(args []string) int {
 			_ = a.gh.AppendSummary(gateSummary(gateRes))
 		}
 		if gateRes.Decision == gate.DecisionBlock {
-			a.gh.Annotate("error", "opencode-ci gate", firstReason(gateRes))
+			if !*noGitHub {
+				a.gh.Annotate("error", "opencode-ci gate", firstReason(gateRes))
+			}
 			a.log.Error("gate blocked the run", "reason", firstReason(gateRes))
 			if strings.ToLower(*exitOn) == "never" {
 				a.log.Warn("exit-on=never: continuing despite blocked gate")
@@ -146,7 +148,9 @@ func (a *app) cmdRun(args []string) int {
 			}
 		}
 		if gateRes.Decision == gate.DecisionWarn {
-			a.gh.Annotate("warning", "opencode-ci gate", firstReason(gateRes))
+			if !*noGitHub {
+				a.gh.Annotate("warning", "opencode-ci gate", firstReason(gateRes))
+			}
 			a.log.Warn("gate warning", "reason", firstReason(gateRes))
 			if *failOnWarn {
 				return 10
@@ -168,7 +172,9 @@ func (a *app) cmdRun(args []string) int {
 			chain.AppendDecisionLog(cfg.Run.DecisionLog, chainName, decision)
 			if decision.Blocked {
 				a.log.Error("model chain blocked", "agent", chainName, "reason", decision.Reason)
-				a.gh.Annotate("error", "opencode-ci model chain", decision.Reason)
+				if !*noGitHub {
+					a.gh.Annotate("error", "opencode-ci model chain", decision.Reason)
+				}
 				return 20
 			}
 			if decision.Degraded {
@@ -300,11 +306,15 @@ func (a *app) cmdRun(args []string) int {
 				d, cfg.Gate.RunDelta.MaxMonthlyPercent)
 			if strings.EqualFold(cfg.Gate.RunDelta.Action, "block") {
 				a.log.Error("post-run delta exceeded", "delta", d, "limit", cfg.Gate.RunDelta.MaxMonthlyPercent)
-				a.gh.Annotate("error", "opencode-ci run delta", msg)
+				if !*noGitHub {
+					a.gh.Annotate("error", "opencode-ci run delta", msg)
+				}
 				exitCode = 21
 			} else {
 				a.log.Warn("post-run delta exceeded", "delta", d, "limit", cfg.Gate.RunDelta.MaxMonthlyPercent)
-				a.gh.Annotate("warning", "opencode-ci run delta", msg)
+				if !*noGitHub {
+					a.gh.Annotate("warning", "opencode-ci run delta", msg)
+				}
 			}
 		}
 	}

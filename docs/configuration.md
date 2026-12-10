@@ -97,8 +97,8 @@ Entry fields:
 | `maxMonthlyPercent` | number | Static cap for the monthly window. |
 | `pacing.enable` | bool | Apply a time-scaled cap. Requires a weekly or monthly cap. |
 | `pacing.mode` | `elapsed`\|`budget` | `elapsed` grows with calendar time; `budget` divides remaining usage over remaining slices. |
-| `pacing.floor` | number | Inert below this elapsed percent (default 5). |
-| `pacing.buffer` | number | Lead over elapsed percent (default 10). |
+| `pacing.floor` | number | Inert below this elapsed percent (default 5). A zero value means the default; use a small positive number for an explicit near-zero floor. |
+| `pacing.buffer` | number | Lead over elapsed percent (default 10). A zero value means the default; use a small positive number for an explicit near-zero buffer. |
 | `pacing.budget.windows` | string[] | Windows using budget math (default `["monthly"]`). |
 | `pacing.budget.sliceHours` | number | Slice length (default 24). |
 

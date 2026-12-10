@@ -108,6 +108,9 @@ func Validate(entries []Entry) error {
 	}
 	for i, e := range entries {
 		if e.BlockedTerminal {
+			if i != len(entries)-1 {
+				return fmt.Errorf("chain[%d]: blockedTerminal is only valid on the last entry", i)
+			}
 			if strings.TrimSpace(e.Model) != "" {
 				return fmt.Errorf("chain[%d]: blockedTerminal entries must not set model", i)
 			}

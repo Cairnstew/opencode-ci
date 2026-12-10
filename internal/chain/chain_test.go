@@ -216,4 +216,8 @@ func TestValidate(t *testing.T) {
 	if err := Validate(bad); err == nil {
 		t.Fatal("expected blockedTerminal+model error")
 	}
+	bad = []Entry{{BlockedTerminal: true}, {Model: "free"}}
+	if err := Validate(bad); err == nil {
+		t.Fatal("expected non-terminal blockedTerminal error")
+	}
 }
