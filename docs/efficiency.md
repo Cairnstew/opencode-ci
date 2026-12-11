@@ -35,6 +35,7 @@ Built-ins ship inside the binary, so `--prompt-template review` works without a
 | `fix-ci` | build | Diagnose a failing run from logs. |
 | `review` | plan | Read-only diff review (built-in `plan` agent). |
 | `pr-review-fix` | build | Review a PR diff and fix blockers in place; reviews a clean diff without editing. |
+| `issue-fix` | build | Triage a GitHub issue; implement the smallest fix when the verdict is `actionable`. |
 | `triage` | plan | Classify and plan without editing. |
 | `docs` | build | Update docs to match a change. |
 | `harden` | build | Survey, harden, and modularize a project in verified phases. |

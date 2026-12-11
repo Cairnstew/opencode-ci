@@ -196,6 +196,26 @@ branch, and update a single review comment in place. Two constraints matter:
   no review loop, but CI does not re-run on the fix commit. Push with a GitHub
   App token or a fine-grained PAT when that commit must be checked.
 
+### Triage an issue and fix it when actionable
+
+`issue-fix` reads one issue, classifies it `actionable`/`needs-info`/`invalid`,
+and in `fix` mode implements only the actionable case. The first output line is a
+machine-readable `VERDICT:` so a workflow can branch on it, and the prompt
+treats the issue body as untrusted data rather than instructions.
+
+[`examples/issue-fix.yml`](../examples/issue-fix.yml) is the complete wiring:
+
+- `issues: opened|reopened` runs `review` mode (read-only) and posts one
+  triage comment with the verdict, analysis, plan, and check commands.
+- Adding the `opencode-fix` label runs `fix` mode: push
+  `opencode/issue-<n>` and open a pull request whose body is `Fixes #<n>`.
+- Setting the repository variable `OPENCODE_ISSUE_AUTOFIX=true` runs `fix` mode
+  directly on open for trusted authors.
+
+The issue body is passed with `context`, not `vars`: the `vars` input is
+newline-separated, so a multi-line value would be split into invalid
+`--var` arguments.
+
 ### Full action inputs
 
 See [`action.yml`](../action.yml). The most useful ones:
@@ -432,7 +452,7 @@ Treat this as best-effort; the static caps and pace cap remain authoritative.
 ## 7. Prompt templates
 
 Built-in templates work without adding files: `implement`, `review`,
-`pr-review-fix`, `fix-ci`, `triage`, `docs`, `harden`, `verify`.
+`pr-review-fix`, `issue-fix`, `fix-ci`, `triage`, `docs`, `harden`, `verify`.
 
 ```yaml
 with:

@@ -69,6 +69,11 @@ does not render as `<no value>`.
 Mode: {{default "plan" .mode}}
 ```
 
+`vars` is newline-separated, in the CLI and in the action's `vars` input, so a
+value cannot span lines. For a multi-line input such as an issue body, write it
+to a file and pass the path with `context` (or `--context`); see
+[Chain prompts](#chain-prompts).
+
 ## Context and diff
 
 Do not ask the model to read the repository. Hand it a diff or named files:
@@ -131,21 +136,33 @@ Prompts compose through artifacts. `run` writes `response.md` under the run
 directory and exposes its path as the `response_file` output:
 
 ```yaml
+- name: Capture the issue
+  env:
+    GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+  run: |
+    gh issue view "${{ github.event.issue.number }}" --json title,body \
+      --jq '"# \(.title)\n\n\(.body)"' > "$RUNNER_TEMP/issue.md"
+
 - uses: Cairnstew/opencode-ci@v0.4.0
   id: plan
   with:
     command: run
     prompt-template: triage
-    vars: |
-      issue=${{ github.event.issue.body }}
+    # `vars` is newline-separated, so the multi-line body travels as a file.
+    context: ${{ runner.temp }}/issue.md
 
 - uses: Cairnstew/opencode-ci@v0.4.0
   if: steps.plan.outputs.exit_code == '0'
   with:
     command: run
     prompt-template: implement
+    vars: |
+      request=${{ github.event.issue.title }}
     context: ${{ steps.plan.outputs.response_file }}
 ```
+
+`issue-fix` does this triage-then-implement loop in one run; see
+[`examples/issue-fix.yml`](../examples/issue-fix.yml).
 
 `harden` → `verify` is the built-in example; see [`harden.md`](harden.md).
 
@@ -155,8 +172,8 @@ The composite action is the product surface; a new workflow is usually a thin
 wrapper around it. To add one:
 
 1. **Copy an example.** Start from `examples/gate-only.yml`,
-   `examples/pr-review.yml`, `examples/pr-review-fix.yml`, or
-   `examples/harden-project.yml`.
+   `examples/pr-review.yml`, `examples/pr-review-fix.yml`,
+   `examples/issue-fix.yml`, or `examples/harden-project.yml`.
 2. **Default to safe.** `workflow_dispatch` with a `confirm-spend` input for
    anything that calls the model. Use `plan`/`report` modes by default.
 3. **Gate first.** Put `command: gate` before the paid step and branch on

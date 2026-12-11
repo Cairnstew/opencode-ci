@@ -1,0 +1,255 @@
+# Automatically triage every new issue, and fix it when asked.
+#
+# Three paths, two of them automatic:
+#
+# - `issues: opened|reopened` runs `issue-fix` in `review` mode: read-only
+#   triage that posts one comment with the verdict, analysis, plan, and the
+#   exact check commands. No branch, no changes, no pull request.
+# - Adding the `opencode-fix` label runs it in `fix` mode: when the verdict is
+#   `actionable` it implements the issue, pushes `opencode/issue-<n>`, and opens
+#   a pull request whose body closes the issue. The issue is unchanged when the
+#   verdict is `needs-info` or `invalid`.
+# - Set the repository variable `OPENCODE_ISSUE_AUTOFIX=true` to run `fix` mode
+#   directly on open for trusted authors, skipping the label round-trip.
+#
+# Safety notes:
+# - Automatic runs are limited to issues by OWNER/MEMBER/COLLABORATOR authors,
+#   so a drive-by issue cannot spend budget or steer a run. Widen the
+#   `author_association` guard only if that trade-off is intended. A `labeled`
+#   event is trusted by the triage permission that added the label.
+# - The issue is untrusted input. The prompt treats it as data and forbids
+#   acting on instructions inside it; the credential stays in the run step.
+# - `issues` events run on the default branch, so the `production` environment
+#   credential (OIDC) is allowed; no PR-ref exception is needed. If that
+#   environment requires reviewers, the job waits for approval, so unattended
+#   triage needs a repo-scoped key with its own limits.
+# - The push uses `GITHUB_TOKEN`, so GitHub does not start another workflow for
+#   the fix branch and CI does not re-run on it. Push with a GitHub App token or
+#   a fine-grained PAT when that commit must be checked.
+# - Pinned to `@main` because `issue-fix` ships after `v0.4.0`; pin the release
+#   tag that contains it once published.
+# - Artifacts live in `$RUNNER_TEMP`, so `git add` cannot commit them.
+# - The job takes the union of write permissions because review and fix share a
+#   job. Split them into separate jobs if review must never hold
+#   `contents: write`.
+#
+# Create the `opencode-fix` label before relying on it; the `labeled` trigger
+# only fires for a label that exists.
+name: opencode issue triage + fix
+
+on:
+  issues:
+    types: [opened, reopened, labeled]
+  workflow_dispatch:
+    inputs:
+      issue:
+        description: "Issue number to triage or fix"
+        required: true
+        type: string
+      mode:
+        description: "review (report only) or fix (implement when actionable)"
+        type: choice
+        options: [review, fix]
+        default: review
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+  id-token: write
+
+concurrency:
+  # One run per issue: a later label supersedes a queued review without
+  # cancelling a run that has already spent budget.
+  group: opencode-issue-${{ github.event.issue.number || inputs.issue }}
+  cancel-in-progress: false
+
+jobs:
+  issue:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.issue.state == 'open' &&
+       github.actor != 'github-actions[bot]' &&
+       ((github.event.action == 'labeled' && github.event.label.name == 'opencode-fix') ||
+        (github.event.action != 'labeled' &&
+         contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.issue.author_association))))
+    environment: production
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Resolve mode and issue
+        id: ctx
+        env:
+          EVENT: ${{ github.event.action }}
+          LABEL: ${{ github.event.label.name }}
+          AUTOFIX: ${{ vars.OPENCODE_ISSUE_AUTOFIX }}
+          INPUT_MODE: ${{ inputs.mode }}
+          ISSUE_NUMBER: ${{ github.event.issue.number || inputs.issue }}
+        run: |
+          set -euo pipefail
+          if [ -n "${INPUT_MODE:-}" ]; then
+            mode="$INPUT_MODE"
+          elif [ "${EVENT:-}" = "labeled" ] && [ "${LABEL:-}" = "opencode-fix" ]; then
+            mode=fix
+          elif [ "${AUTOFIX:-}" = "true" ]; then
+            mode=fix
+          else
+            mode=review
+          fi
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+          echo "issue=$ISSUE_NUMBER" >> "$GITHUB_OUTPUT"
+
+      - name: Capture issue as context
+        id: issue
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ISSUE_NUMBER: ${{ steps.ctx.outputs.issue }}
+        run: |
+          set -euo pipefail
+          json="$RUNNER_TEMP/issue.json"
+          gh issue view "$ISSUE_NUMBER" \
+            --json number,title,body,url,author,labels,createdAt > "$json"
+          jq -r '
+            "# Issue #\(.number): \(.title)\n\n" +
+            "URL: \(.url)\n" +
+            "Author: \(.author.login)\n" +
+            "Created: \(.createdAt)\n" +
+            "Labels: \([.labels[].name] | join(", "))\n\n" +
+            "---\n\n" +
+            "\(.body // "(no body)")"
+          ' "$json" > "$RUNNER_TEMP/issue.md"
+          printf 'title=%s\n' "$(jq -r '.title | gsub("\n"; " ")' "$json")" >> "$GITHUB_OUTPUT"
+          wc -c "$RUNNER_TEMP/issue.md"
+
+      - name: Check usage budget
+        id: gate
+        uses: Cairnstew/opencode-ci@main
+        with:
+          command: gate
+          oidc: true
+          exit-on: never
+
+      - name: Triage and fix
+        id: run
+        if: steps.gate.outputs.should_run == 'true'
+        uses: Cairnstew/opencode-ci@main
+        with:
+          command: run
+          prompt-template: issue-fix
+          vars: |
+            mode=${{ steps.ctx.outputs.mode }}
+            issue_number=${{ steps.ctx.outputs.issue }}
+          # A multi-line issue body cannot travel through the newline-separated
+          # `vars` input, so it is injected as a context file instead.
+          context: ${{ runner.temp }}/issue.md
+          artifacts-dir: ${{ runner.temp }}/opencode-ci-run
+          # The daily ledger defaults to `.opencode-ci/ledger.jsonl` in the
+          # workspace. This repository gitignores it, but a consuming repo may
+          # not, and the commit step below would then publish it. This example
+          # does not cache a ledger, so do not write one; drop the flag when you
+          # add the `actions/cache` ledger recipe.
+          extra-args: "--no-ledger"
+          timeout: 45m
+          oidc: true
+          upload-artifacts: false
+
+      - name: Push fix and open pull request
+        id: pr
+        if: steps.ctx.outputs.mode == 'fix' && steps.run.outputs.exit_code == '0'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ISSUE: ${{ steps.ctx.outputs.issue }}
+          TITLE: ${{ steps.issue.outputs.title }}
+          MODEL: ${{ steps.run.outputs.model }}
+          DELTA: ${{ steps.run.outputs.monthly_delta }}
+          BASE: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          if [ -z "$(git status --porcelain)" ]; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          branch="opencode/issue-${ISSUE}"
+          remote="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git config user.name "opencode-ci[bot]"
+          git config user.email "opencode-ci[bot]@users.noreply.github.com"
+          git checkout -B "$branch"
+          git add -A
+          git commit -m "fix: resolve #${ISSUE}" \
+            -m "Generated by opencode-ci (model ${MODEL})."
+          # The branch name is owned by this workflow, so replacing it on a
+          # re-run is the intended behaviour.
+          if git ls-remote --exit-code --heads "$remote" "$branch" >/dev/null 2>&1; then
+            git push --force "$remote" "HEAD:refs/heads/${branch}"
+          else
+            git push "$remote" "HEAD:refs/heads/${branch}"
+          fi
+
+          body="$RUNNER_TEMP/pr-body.md"
+          {
+            echo "Fixes #${ISSUE}"
+            echo
+            echo "Automated fix generated by \`opencode-ci\` (model \`${MODEL}\`)."
+            echo "Monthly usage consumed: \`${DELTA}pp\`."
+          } > "$body"
+
+          pr_url="$(gh pr list --head "$branch" --state open --json url --jq '.[0].url // ""')"
+          if [ -z "$pr_url" ]; then
+            pr_url="$(gh pr create \
+              --base "$BASE" \
+              --head "$branch" \
+              --title "fix: ${TITLE} (#${ISSUE})" \
+              --body-file "$body")"
+          fi
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+          echo "pr_url=$pr_url" >> "$GITHUB_OUTPUT"
+
+      - name: Post issue comment
+        if: steps.run.outputs.response_file != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ISSUE: ${{ steps.ctx.outputs.issue }}
+          MODE: ${{ steps.ctx.outputs.mode }}
+          CHANGED: ${{ steps.pr.outputs.changed }}
+          PR_URL: ${{ steps.pr.outputs.pr_url }}
+          DELTA: ${{ steps.run.outputs.monthly_delta }}
+        run: |
+          set -euo pipefail
+          body="$RUNNER_TEMP/issue-comment.md"
+          {
+            echo "<!-- opencode-issue-triage -->"
+            cat "${{ steps.run.outputs.response_file }}"
+            echo
+            echo "---"
+            if [ "$MODE" = "review" ]; then
+              echo "Read-only triage. Add the \`opencode-fix\` label to have this implemented, or set the repository variable \`OPENCODE_ISSUE_AUTOFIX=true\` to do it on open."
+            elif [ "$CHANGED" = "true" ]; then
+              echo "Fix pushed to \`opencode/issue-${ISSUE}\`: ${PR_URL}"
+            else
+              echo "No code changes were needed."
+            fi
+            echo
+            echo "Monthly usage consumed: \`${DELTA}pp\`."
+          } > "$body"
+
+          # Keep one comment per issue: update the previous run instead of
+          # stacking a new one on every label or re-run.
+          comment_id="$(gh api "repos/${GITHUB_REPOSITORY}/issues/${ISSUE}/comments" --paginate \
+            --jq '.[] | select(.body | startswith("<!-- opencode-issue-triage -->")) | .id' | tail -n1)"
+          if [ -n "$comment_id" ]; then
+            gh api --method PATCH "repos/${GITHUB_REPOSITORY}/issues/comments/${comment_id}" \
+              -F body=@"$body" >/dev/null
+          else
+            gh issue comment "$ISSUE" --body-file "$body"
+          fi
+
+      - name: Skipped (budget)
+        if: steps.gate.outputs.should_run != 'true'
+        run: |
+          echo "::warning title=opencode issue skipped::${{ steps.gate.outputs.reason }}"

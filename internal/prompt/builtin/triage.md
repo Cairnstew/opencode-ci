@@ -8,7 +8,7 @@ agent: plan
 Triage the following issue. Classify it, identify the affected area, and produce
 an ordered implementation plan with file ownership.
 
-{{.issue}}
+{{default "(The issue is supplied as `issue.md` under `## Repository context`.)" .issue}}
 
 ## Constraints
 

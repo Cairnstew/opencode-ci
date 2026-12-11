@@ -186,6 +186,72 @@ func TestBuiltinPRReviewFix(t *testing.T) {
 	}
 }
 
+func TestBuiltinIssueFix(t *testing.T) {
+	tmpl, err := LoadNamed(t.TempDir(), "issue-fix")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tmpl.Agent != "build" {
+		t.Errorf("agent = %q, want build", tmpl.Agent)
+	}
+	for _, marker := range []string{"## Task", "## Review", "## Fixing", "## Constraints", "## Output", "VERDICT:"} {
+		if !strings.Contains(tmpl.Body, marker) {
+			t.Errorf("missing marker %q", marker)
+		}
+	}
+
+	// The workflow greps the verdict, so the template must document it as the
+	// first output line and never invent another spelling.
+	if !strings.Contains(tmpl.Body, "VERDICT: actionable|needs-info|invalid") {
+		t.Error("verdict line is not in the machine-readable form the workflow reads")
+	}
+
+	out, err := Render(tmpl, RenderOptions{NoPreamble: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out, "<no value>") {
+		t.Errorf("unrendered variable left in issue-fix:\n%s", out)
+	}
+	for _, want := range []string{"Mode: review", "Change budget: 6 files", "Issue: #?"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("default value missing %q:\n%s", want, out)
+		}
+	}
+
+	out, err = Render(tmpl, RenderOptions{
+		NoPreamble: true,
+		Vars:       map[string]string{"mode": "fix", "issue_number": "42"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"Mode: fix", "Issue: #42"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("supplied value missing %q:\n%s", want, out)
+		}
+	}
+}
+
+func TestBuiltinTriageAcceptsContextIssue(t *testing.T) {
+	// The documented chain sends a multi-line issue body as a context file, so
+	// triage must render cleanly with no `issue` variable.
+	tmpl, err := LoadNamed(t.TempDir(), "triage")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := Render(tmpl, RenderOptions{NoPreamble: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out, "<no value>") {
+		t.Errorf("unrendered variable left in triage:\n%s", out)
+	}
+	if !strings.Contains(out, "Repository context") {
+		t.Errorf("triage does not point at the context file fallback:\n%s", out)
+	}
+}
+
 func TestBuiltinRunnerTemplates(t *testing.T) {
 	cases := []struct {
 		name    string
