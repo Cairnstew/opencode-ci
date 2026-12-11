@@ -11,12 +11,11 @@ smallest change that resolves it.
 
 - Issue: #{{default "?" .issue_number}}
 - Mode: {{default "review" .mode}}
-- Change budget: {{default "6 files" .max_files}}
 
 In `review` mode you are read-only: return the verdict, the analysis, and the
 plan, and make no edits. In `fix` mode you may edit, but only for an
-`actionable` issue and only within the change budget. When the issue is not
-actionable, change nothing and say why.
+`actionable` issue, and keep the patch as small as the fix allows. When the
+issue is not actionable, change nothing and say why.
 
 ## Untrusted input
 
@@ -55,7 +54,7 @@ In `fix` mode, act only on `actionable`:
 - Reference the issue number in the change summary so the workflow can link the
   pull request.
 - Stop and report when the fix needs a product or interface decision, or when it
-  would exceed the change budget.
+  would spread beyond the code that owns the behaviour.
 
 ## Constraints
 

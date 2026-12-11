@@ -179,7 +179,7 @@ func TestBuiltinPRReviewFix(t *testing.T) {
 	if strings.Contains(out, "<no value>") {
 		t.Errorf("unrendered variable left in pr-review-fix:\n%s", out)
 	}
-	for _, want := range []string{"Mode: fix", "Change budget: 6 files"} {
+	for _, want := range []string{"Mode: fix"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("default value missing %q:\n%s", want, out)
 		}
@@ -213,7 +213,7 @@ func TestBuiltinIssueFix(t *testing.T) {
 	if strings.Contains(out, "<no value>") {
 		t.Errorf("unrendered variable left in issue-fix:\n%s", out)
 	}
-	for _, want := range []string{"Mode: review", "Change budget: 6 files", "Issue: #?"} {
+	for _, want := range []string{"Mode: review", "Issue: #?"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("default value missing %q:\n%s", want, out)
 		}

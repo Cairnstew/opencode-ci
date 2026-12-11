@@ -21,10 +21,6 @@ on:
         description: "Focus area (optional; blank means the whole project)"
         type: string
         default: ""
-      max-files:
-        description: "Change budget passed to the templates"
-        type: string
-        default: "8 files"
       verify:
         description: "Run the chained verifier after hardening"
         type: boolean
@@ -81,7 +77,6 @@ jobs:
           vars: |
             mode=${{ inputs.mode }}
             scope=${{ inputs.scope }}
-            max_files=${{ inputs.max-files }}
           agent: build
           artifacts-dir: .opencode-ci
           timeout: 60m
@@ -96,7 +91,6 @@ jobs:
           prompt-template: verify
           vars: |
             mode=${{ inputs.mode == 'apply' && 'fix' || 'report' }}
-            max_files=${{ inputs.max-files }}
           context: ${{ steps.harden.outputs.response_file }}
           agent: build
           artifacts-dir: .opencode-ci/verify

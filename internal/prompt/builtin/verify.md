@@ -11,7 +11,6 @@ the previous handoff when it is supplied, then execute the real checks.
 
 - Target: {{default "the current working tree" .target}}
 - Mode: {{default "fix" .mode}}
-- Change budget: {{default "6 files" .max_files}}
 
 In `report` mode, make no edits. In `fix` mode, repair only failures classified
 as caused by this change.
@@ -37,9 +36,9 @@ Only `caused` failures are in scope.
 
 ## Fix
 
-In `fix` mode, repair `caused` failures within the change budget. Do not
-disable a check, skip a test, or relax a rule. If a fix needs a product or
-interface decision, stop and report it.
+In `fix` mode, repair `caused` failures. Do not disable a check, skip a test,
+or relax a rule. If a fix needs a product or interface decision, stop and
+report it.
 
 ## Constraints
 
