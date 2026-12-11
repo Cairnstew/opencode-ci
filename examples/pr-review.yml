@@ -1,5 +1,9 @@
 # Review a pull request with a read-only reviewer agent.
 #
+# The production environment credential is restricted to main/tags, so this PR
+# job uses a repo-scoped key. Use a separate low-budget credential for PRs; do
+# not expose the production credential to PR refs.
+#
 # The gate runs first so a PR never burns the last of the monthly budget. The
 # diff is generated from the base branch and injected into the review prompt.
 name: opencode review
@@ -11,7 +15,6 @@ on:
 permissions:
   contents: read
   pull-requests: write
-  id-token: write
 
 concurrency:
   group: opencode-review-${{ github.event.pull_request.number }}
@@ -19,7 +22,6 @@ concurrency:
 
 jobs:
   review:
-    environment: production
     if: >-
       github.event.pull_request.draft == false &&
       github.event.pull_request.head.repo.full_name == github.repository
@@ -28,14 +30,16 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          persist-credentials: false
           fetch-depth: 0
 
       - name: Check usage budget
         id: gate
-        uses: Cairnstew/opencode-ci@v0.2.4
+        uses: Cairnstew/opencode-ci@v0.3.0
         with:
           command: gate
-          oidc: true
+          oidc: false
+          opencode-api-key: ${{ secrets.OPENCODE_API_KEY }}
           exit-on: never
 
       - name: Build diff
@@ -47,7 +51,7 @@ jobs:
       - name: Review
         id: review
         if: steps.gate.outputs.should_run == 'true'
-        uses: Cairnstew/opencode-ci@v0.2.4
+        uses: Cairnstew/opencode-ci@v0.3.0
         with:
           command: run
           prompt-template: review
@@ -55,7 +59,8 @@ jobs:
           model: opencode-go/deepseek-v4.1-flash
           artifacts-dir: .opencode-ci/review
           timeout: 30m
-          oidc: true
+          oidc: false
+          opencode-api-key: ${{ secrets.OPENCODE_API_KEY }}
 
       - name: Post review comment
         if: steps.review.outputs.response_file != ''

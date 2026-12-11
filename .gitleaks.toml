@@ -1,0 +1,19 @@
+title = "opencode-ci gitleaks config"
+
+[extend]
+useDefault = true
+
+# The OpenCode Console OAuth client id is public (it is sent in the token
+# exchange request body). It is not a credential and must not be reported as a
+# leaked secret.
+[[allowlists]]
+description = "public OpenCode Console OAuth client id"
+regexes = [
+  '''sk_faaca3bf-b514-453b-adcf-f81146963936''',
+]
+paths = [
+  '''action\.yml''',
+  '''\.github/workflows/opencode\.yml''',
+  '''README\.md''',
+  '''docs/.*\.md''',
+]

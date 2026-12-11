@@ -22,11 +22,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          persist-credentials: false
           fetch-depth: 0
 
       - name: Check usage budget
         id: gate
-        uses: Cairnstew/opencode-ci@v0.2.4
+        uses: Cairnstew/opencode-ci@v0.3.0
         with:
           command: gate
           oidc: true
@@ -35,7 +36,7 @@ jobs:
       - name: Update docs
         id: run
         if: steps.gate.outputs.should_run == 'true'
-        uses: Cairnstew/opencode-ci@v0.2.4
+        uses: Cairnstew/opencode-ci@v0.3.0
         with:
           command: run
           prompt-template: docs

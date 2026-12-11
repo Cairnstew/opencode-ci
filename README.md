@@ -50,7 +50,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: Cairnstew/opencode-ci@v0.2.4
+      - uses: Cairnstew/opencode-ci@v0.3.0
         id: gate
         with:
           command: gate
@@ -64,7 +64,7 @@ jobs:
 To actually run an agent:
 
 ```yaml
-- uses: Cairnstew/opencode-ci@v0.2.4
+- uses: Cairnstew/opencode-ci@v0.3.0
   id: run
   with:
     command: run
@@ -112,6 +112,10 @@ Console rejects the exchange with `invalid_grant`. If you create a new
 credential with a different id, pass `oidc-client-id`. The reusable workflow
 defaults its `environment` input to `production`; override it if your
 credential uses another name.
+
+Restrict the environment to `main` and release tags (deployment branch policy).
+PR jobs cannot use it by design; use a repo-scoped key or a separate
+low-budget environment for PR work.
 
 **Stored key** — set repository secret `OPENCODE_API_KEY` and pass
 `opencode-api-key: ${{ secrets.OPENCODE_API_KEY }}` (or `oidc: false` with that
