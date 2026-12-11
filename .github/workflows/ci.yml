@@ -56,7 +56,7 @@ jobs:
         run: |
           /tmp/opencode-ci version
           /tmp/opencode-ci config >/dev/null
-          /tmp/opencode-ci prompt lint --dir . | tail -5
+          /tmp/opencode-ci prompt lint --strict prompts/
 
   nix:
     name: Nix

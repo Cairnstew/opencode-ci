@@ -104,6 +104,38 @@ func TestPromptLintBuiltins(t *testing.T) {
 	}
 }
 
+func TestPromptLintStrictFlagsBeforePaths(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, "clean.md", `---
+description: A clean template
+---
+## Task
+Do the thing.
+
+## Constraints
+- Do not touch other files.
+
+## Output
+Return a summary.
+`)
+	code, out, stderr := runCLI(t, "prompt", "lint", "--strict", dir)
+	if code != 0 {
+		t.Fatalf("documented flag order should work: code=%d out=%s stderr=%s", code, out, stderr)
+	}
+
+	warnDir := t.TempDir()
+	writeFile(t, warnDir, "warn.md", `---
+description: Warns only
+---
+## Task
+Do the thing.
+`)
+	code, _, _ = runCLI(t, "prompt", "lint", "--strict", warnDir)
+	if code != 1 {
+		t.Fatalf("--strict should fail on a warning-only template, got %d", code)
+	}
+}
+
 func TestPromptRenderReview(t *testing.T) {
 	code, out, stderr := runCLI(t, "prompt", "render", "--template", "review", "--no-preamble")
 	if code != 0 {
