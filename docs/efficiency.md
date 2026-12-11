@@ -48,8 +48,19 @@ The templates use OpenCode's built-in `build` and `plan` agents so they work in
 any repository. If your project defines a dedicated `reviewer` or `planner`
 agent, pass `--agent` (or set `agent:` in the template) to use it.
 
+Scaffold a new template in one command:
+
+```bash
+opencode-ci prompt new review-security --description "Review auth changes"
+opencode-ci prompt lint --strict prompts/review-security.md
+```
+
+The full authoring guide, including variables, chaining, and wiring a job, is
+[`prompts.md`](prompts.md).
+
 `prompts/` in this repository is a symlink to the embedded directory, so the
-same files are editable by humans and shipped in the binary.
+same files are editable by humans and shipped in the binary. A local template
+with the same name shadows a built-in and is listed once.
 
 ## The CI preamble
 

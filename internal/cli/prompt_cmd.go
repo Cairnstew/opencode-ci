@@ -17,9 +17,10 @@ import (
 
 func (a *app) cmdPrompt(args []string) int {
 	if len(args) == 0 {
-		fmt.Fprint(a.stderr, `usage: opencode-ci prompt <list|render|lint> [options]
+		fmt.Fprint(a.stderr, `usage: opencode-ci prompt <list|new|render|lint> [options]
 
   list     list built-in and local templates
+  new      scaffold a new template
   render   render a template with variables and context
   lint     check templates against the efficiency rules
 `)
@@ -28,12 +29,14 @@ func (a *app) cmdPrompt(args []string) int {
 	switch args[0] {
 	case "list":
 		return a.cmdPromptList(args[1:])
+	case "new":
+		return a.cmdPromptNew(args[1:])
 	case "render":
 		return a.cmdPromptRender(args[1:])
 	case "lint":
 		return a.cmdPromptLint(args[1:])
 	case "-h", "--help", "help":
-		fmt.Fprint(a.stdout, "usage: opencode-ci prompt <list|render|lint> [options]\n")
+		fmt.Fprint(a.stdout, "usage: opencode-ci prompt <list|new|render|lint> [options]\n")
 		return 0
 	default:
 		fmt.Fprintf(a.stderr, "opencode-ci prompt: unknown subcommand %q\n", args[0])
@@ -54,7 +57,7 @@ func (a *app) cmdPromptList(args []string) int {
 		return 1
 	}
 	if local, lerr := prompt.LoadDir(*dir); lerr == nil {
-		templates = append(templates, local...)
+		templates = prompt.Merge(templates, local)
 	}
 	if *jsonOut {
 		return exitOnErr(writeJSON(a.stdout, templates), a.stderr)
@@ -65,6 +68,65 @@ func (a *app) cmdPromptList(args []string) int {
 		fmt.Fprintf(tw, "%s\t%s\t%s\n", t.Name, emptyDash(t.Agent), t.Description)
 	}
 	_ = tw.Flush()
+	return 0
+}
+
+func (a *app) cmdPromptNew(args []string) int {
+	fs := newFlagSet("prompt new", a.stderr)
+	dir := fs.String("dir", "prompts", "directory for the new template")
+	description := fs.String("description", "", "frontmatter description")
+	agent := fs.String("agent", "build", "agent name (build, plan, or your own)")
+	force := fs.Bool("force", false, "overwrite an existing template")
+	if err := parseInterspersed(fs, args); err != nil {
+		return 2
+	}
+	if fs.NArg() != 1 {
+		fmt.Fprintln(a.stderr, `usage: opencode-ci prompt new <name> [options]
+
+  --dir          directory for the new template (default prompts)
+  --description  frontmatter description
+  --agent        agent name (default build)
+  --force        overwrite an existing template`)
+		return 2
+	}
+	name := strings.TrimSuffix(strings.TrimSpace(fs.Arg(0)), ".md")
+	if !prompt.ValidName(name) {
+		fmt.Fprintf(a.stderr, "opencode-ci prompt new: invalid name %q (use lower-case letters, digits, and hyphens)\n", name)
+		return 2
+	}
+	if err := os.MkdirAll(*dir, 0o755); err != nil {
+		fmt.Fprintf(a.stderr, "opencode-ci prompt new: create %s: %v\n", *dir, err)
+		return 1
+	}
+	path := filepath.Join(*dir, name+".md")
+	if !*force {
+		if _, err := os.Stat(path); err == nil {
+			fmt.Fprintf(a.stderr, "opencode-ci prompt new: %s exists (use --force to overwrite)\n", path)
+			return 1
+		}
+	}
+	body := prompt.Scaffold(name, *description, *agent)
+	tmpl, err := prompt.Parse(body)
+	if err != nil {
+		fmt.Fprintf(a.stderr, "opencode-ci prompt new: scaffold: %v\n", err)
+		return 1
+	}
+	tmpl.Path = path
+	for _, f := range prompt.Lint(tmpl) {
+		if f.Severity == "error" {
+			fmt.Fprintf(a.stderr, "opencode-ci prompt new: scaffold would not lint: %s\n", f.Message)
+			return 1
+		}
+	}
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		fmt.Fprintf(a.stderr, "opencode-ci prompt new: write %s: %v\n", path, err)
+		return 1
+	}
+	render := fmt.Sprintf("opencode-ci prompt render --template %s --no-preamble", name)
+	if *dir != "prompts" {
+		render = fmt.Sprintf("opencode-ci prompt render --template %s --dir %s --no-preamble", name, *dir)
+	}
+	fmt.Fprintf(a.stdout, "created %s\n\nNext:\n  opencode-ci prompt lint --strict %s\n  %s\n", path, path, render)
 	return 0
 }
 
@@ -139,7 +201,7 @@ func (a *app) cmdPromptLint(args []string) int {
 	dir := fs.String("dir", "prompts", "local template directory")
 	jsonOut := fs.Bool("json", false, "print JSON findings")
 	strict := fs.Bool("strict", false, "treat warnings as failures")
-	if err := fs.Parse(args); err != nil {
+	if err := parseInterspersed(fs, args); err != nil {
 		return 2
 	}
 
@@ -150,7 +212,7 @@ func (a *app) cmdPromptLint(args []string) int {
 		templates, err = prompt.Builtins()
 		if err == nil && *dir != "" {
 			if local, lerr := prompt.LoadDir(*dir); lerr == nil {
-				templates = append(templates, local...)
+				templates = prompt.Merge(templates, local)
 			}
 		}
 	} else {

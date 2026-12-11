@@ -452,7 +452,8 @@ and [`harden.md`](harden.md).
 
 To customise, commit `prompts/<name>.md` in the target project and set
 `prompt-dir` (default `prompts`). The action's `prompt-template` prefers a local
-file, then the built-in. Lint them locally:
+file, then the built-in. Scaffold one with `opencode-ci prompt new <name>`, and
+see [`prompts.md`](prompts.md) for the authoring guide. Lint them locally:
 
 ```bash
 nix run github:Cairnstew/opencode-ci -- prompt lint --strict prompts/

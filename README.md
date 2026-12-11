@@ -285,6 +285,8 @@ The project treats prompts as code:
 
 - **Built-in templates**: `implement`, `review`, `fix-ci`, `triage`, `docs`,
   `harden`, `verify`.
+- **Scaffold a new one** with `opencode-ci prompt new <name>`; it writes a
+  lint-clean skeleton. See [`docs/prompts.md`](docs/prompts.md).
 - **A hardening runner**: `harden` surveys a project, hardens and modularizes
   it in verified phases, and hands off to `verify`, which runs the project's own
   checkers. Both are manual-dispatch only; see [`docs/harden.md`](docs/harden.md).
@@ -310,7 +312,7 @@ See [`docs/efficiency.md`](docs/efficiency.md).
 | `opencode-ci gate` | Evaluate policy, emit outputs/summary, set exit code. |
 | `opencode-ci run` | Gate → select model → run opencode → record artifacts. |
 | `opencode-ci report` | Summarise an NDJSON event stream. |
-| `opencode-ci prompt list/render/lint` | Work with prompt templates. |
+| `opencode-ci prompt list/new/render/lint` | List, scaffold, render, or lint prompt templates. |
 | `opencode-ci config` | Print the effective configuration. |
 
 Shared flags: `--config`, `--key`, `--key-file`, `--key-env`, `--api-url`,
@@ -393,6 +395,7 @@ nix flake check --no-build
 
 Layout and design notes: [`docs/architecture.md`](docs/architecture.md).
 Configuration reference: [`docs/configuration.md`](docs/configuration.md).
+Authoring prompts and actions: [`docs/prompts.md`](docs/prompts.md).
 
 ## License
 

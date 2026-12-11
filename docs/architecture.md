@@ -14,7 +14,7 @@ internal/
   gate/                   threshold/pace/ledger evaluation, ledger I/O
   chain/                  model fallback resolution, slice snapshots, decision log
   runner/                 opencode process execution, artifacts, NDJSON parsing
-  prompt/                 frontmatter + text/template, built-ins, lint rules
+  prompt/                 frontmatter + text/template, built-ins, scaffold, lint rules
   github/                 GITHUB_OUTPUT, step summary, annotations, masks
   logx/                   structured, redacting logger
   version/                build identity
