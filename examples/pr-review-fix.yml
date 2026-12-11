@@ -70,7 +70,7 @@ jobs:
             request=${{ github.event.pull_request.title }}
           diff: ${{ runner.temp }}/pr.diff
           model: opencode-go/deepseek-v4.1-flash
-          artifacts-dir: ${{ runner.temp }}/opencode-ci
+          artifacts-dir: ${{ runner.temp }}/opencode-ci-run
           timeout: 30m
           oidc: false
           opencode-api-key: ${{ secrets.OPENCODE_API_KEY }}
