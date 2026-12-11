@@ -74,6 +74,10 @@ jobs:
           diff: ${{ runner.temp }}/pr.diff
           model: opencode-go/deepseek-v4.1-flash
           artifacts-dir: ${{ runner.temp }}/opencode-ci-run
+          # The daily ledger defaults to `.opencode-ci/ledger.jsonl` in the
+          # workspace; a consuming repo that does not gitignore it would commit
+          # it in the step below. Drop the flag when you cache the ledger.
+          extra-args: "--no-ledger"
           timeout: 30m
           oidc: false
           opencode-api-key: ${{ secrets.OPENCODE_API_KEY }}
