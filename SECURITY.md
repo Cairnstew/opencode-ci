@@ -29,6 +29,7 @@ variable:
 
 - **Prefer OIDC** (one-hour token, no stored secret). The credential is
   environment-scoped and the environment is restricted to `main`/`v*`.
+  Entitlement/scope requirements: [`docs/credentials.md`](docs/credentials.md).
 - If you must store a key, use an encrypted GitHub secret and pass
   `opencode-api-key: ${{ secrets.OPENCODE_API_KEY }}` (composite actions cannot
   read `secrets` directly). Do not use the production credential for PR jobs;
