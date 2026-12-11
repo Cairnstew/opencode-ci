@@ -42,7 +42,8 @@ The API key is resolved in this order:
 
 `run` reuses the resolved key to write `auth.json` for opencode itself (unless
 `--no-auth`). Existing entries are preserved; the file is written atomically
-with mode `0600`.
+with mode `0600`. In the GitHub Action the file lives under an ephemeral
+`XDG_DATA_HOME` in `$RUNNER_TEMP` and is deleted when the run step exits.
 
 In GitHub Actions, the recommended path is OIDC: the action exchanges a
 short-lived GitHub OIDC token for an OpenCode access token and exports it as

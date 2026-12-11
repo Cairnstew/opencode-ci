@@ -347,16 +347,30 @@ The action uploads the base artifact directory automatically
 
 ## Security
 
-- Prefer `opencode-api-key: ${{ secrets.OPENCODE_API_KEY }}`; the CLI writes it
-  to `auth.json` with mode `0600` and never logs it. It also emits
-  `::add-mask::` when running under Actions.
-- Artifacts may contain repository code and model output. Do not upload them
-  from private repos to destinations you do not control.
-- The action builds the CLI from the pinned action ref and installs
-  `@opencode/cli` from npm. Pin both (`@<tag>` and `opencode-version`) for a
-  fully reproducible supply chain.
-- `usage`/`gate` need only the usage endpoint. `run` needs the OpenCode model
-  API. Both use the same key.
+- **OIDC first.** A job with `id-token: write` and `environment: production`
+  exchanges a short-lived GitHub OIDC token for a one-hour OpenCode token. No
+  long-lived key is stored. The environment's deployment branch policy restricts
+  it to `main` and `v*`; PR jobs use a repo-scoped key or a separate environment.
+- **The credential is step-scoped.** The action does not write the key to
+  `GITHUB_ENV`. It is passed only to the `Run opencode-ci` step, so later steps
+  (artifact upload, caller steps) never inherit it. `auth.json` lives under an
+  ephemeral `XDG_DATA_HOME` in `$RUNNER_TEMP` and is deleted when the step exits.
+- **Artifacts are scrubbed.** Before upload, the CLI replaces the credential
+  with `[REDACTED]` in `prompt.md`, `events.ndjson`, `stderr.log`,
+  `response.md`, `run.json`, and the summary. The logger and GitHub integration
+  also mask it.
+- **Repository guardrails.** `main` and release tags are protected by rulesets
+  (PR required, linear history, required `Test`/`Nix`/`Secrets`/`Actions`
+  checks). Secret scanning and push protection are on, the default workflow
+  token is read-only, and `CODEOWNERS` marks workflows/action/key-handling code.
+- **Supply chain.** Pin the action (`@<tag>` or a commit) and
+  `opencode-version`. The action builds the CLI from its ref and installs
+  `@opencode/cli` from npm.
+- **Artifacts may contain repository code and model output.** Do not upload
+  them from private repos to destinations you do not control; set
+  `upload-artifacts: false` if that is not acceptable.
+- `usage`/`gate` need only the usage endpoint; `run` also needs the model API.
+  Both use the same credential.
 
 ---
 

@@ -40,18 +40,41 @@ config.Load ──▶ cli.run
                   ├─ chain.Resolve(Snapshot, chain, slice) ──▶ model
                   │        └─ appends model-select.log
                   │
-                  ├─ usage.EnsureAuth(auth.json, key)
+                  ├─ usage.EnsureAuth(auth.json, key)      (ephemeral XDG_DATA_HOME)
                   │
                   ├─ prompt.Render(template, vars, context, diff)
                   │
                   ├─ runner.Run(opencode, prompt, model, timeout)
                   │        └─ events.ndjson, prompt.md, response.md, stderr.log
                   │
+                  ├─ redactArtifacts(runDir, credential)
+                  │
                   └─ post-run snapshot ──▶ deltas ──▶ ledger + runDelta guard
 ```
 
 `gate` and `run` share the evaluation path. `run` additionally resolves a model
 and executes; `gate` stops at the decision.
+
+## Credential handling
+
+The action treats the credential as a per-step secret:
+
+1. OIDC exchanges a GitHub token for a one-hour OpenCode token and exposes it as
+   a masked **step output**; a supplied `opencode-api-key` is used as a fallback.
+2. The `Run opencode-ci` step receives it in its own `env` only. Nothing writes
+   `OPENCODE_API_KEY` to `GITHUB_ENV`, so artifact upload and later caller steps
+   never see it.
+3. The CLI writes `auth.json` under an ephemeral `XDG_DATA_HOME` in
+   `$RUNNER_TEMP` (mode `0600`), and the step removes that directory on exit.
+4. Before upload, `redactArtifacts` replaces the credential in every run file.
+5. The logger redacts registered secrets; the GitHub integration emits
+   `::add-mask::`.
+
+The repository also enforces this at the edges: environment deployment branch
+policies restrict the `production` credential to `main`/`v*`, a branch ruleset
+requires PRs and the `Test`/`Nix`/`Secrets`/`Actions` checks, secret scanning
+and push protection are enabled, and every checkout uses
+`persist-credentials: false`.
 
 ## Design decisions
 
@@ -81,7 +104,9 @@ best-effort.
 
 **Auth via `auth.json`, not a bespoke provider config.** opencode already knows
 how to read `opencode-go` credentials. `run` merges one entry atomically and
-preserves everything else, so it behaves the same as a developer's machine.
+preserves everything else, so it behaves the same as a developer's machine. In
+CI the file is written under an ephemeral `XDG_DATA_HOME` and deleted with the
+run step, so it cannot leak into artifacts or later steps.
 
 **Artifacts are first-class.** The prompt, raw events, stderr, response, gate
 decision and usage snapshots are written per run. Debugging an autonomous run
