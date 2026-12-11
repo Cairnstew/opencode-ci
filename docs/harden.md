@@ -74,7 +74,7 @@ context:
           prompt-template: verify
           vars: |
             mode=fix
-          context: .opencode-ci/response.md
+          context: ${{ steps.harden.outputs.response_file }}
 ```
 
 `verify` ends with `## Chain: stop | repeat`. On `repeat`, run it again; on

@@ -100,7 +100,7 @@ jobs:
           vars: |
             mode=${{ inputs.mode == 'apply' && 'fix' || 'report' }}
             max_files=${{ inputs.max-files }}
-          context: .opencode-ci/response.md
+          context: ${{ steps.harden.outputs.response_file }}
           agent: build
           artifacts-dir: .opencode-ci/verify
           timeout: 30m
