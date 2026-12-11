@@ -31,6 +31,21 @@ CI runs the same checks plus `nix build .#opencode-ci`.
 - Prompt changes must pass `opencode-ci prompt lint --strict`.
 - User-visible behaviour changes need a README or docs update in the same PR.
 
+## Adding a prompt or action
+
+Scaffold a template, then edit and lint it:
+
+```bash
+opencode-ci prompt new review-security --description "Review auth changes"
+opencode-ci prompt lint --strict prompts/review-security.md
+opencode-ci prompt render --template review-security --no-preamble
+```
+
+A built-in ships from `internal/prompt/builtin/` (the `prompts/` symlink points
+there). A local template in a consumer repo lives in `prompts/`. The full guide,
+including variables, chaining, and adding an action input or workflow, is
+[`docs/prompts.md`](docs/prompts.md).
+
 ## Commit style
 
 Conventional prefixes are preferred: `feat:`, `fix:`, `docs:`, `test:`,

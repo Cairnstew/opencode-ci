@@ -78,7 +78,7 @@ Commands:
   gate      Evaluate usage against the policy; emits CI outputs and exit codes
   run       Gate, select a model, run opencode headlessly, and record artifacts
   report    Summarise a run's NDJSON event stream
-  prompt    Render or lint prompt templates
+  prompt    List, scaffold, render, or lint prompt templates
   config    Print the effective configuration
   version   Print version information
 
@@ -98,6 +98,47 @@ func newFlagSet(name string, stderr io.Writer) *flag.FlagSet {
 	fs := flag.NewFlagSet(name, flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	return fs
+}
+
+type boolFlag interface{ IsBoolFlag() bool }
+
+// parseInterspersed parses flags that may appear before or after positional
+// arguments. Go's flag package stops at the first positional; commands that
+// take a name or path plus flags accept both orders.
+func parseInterspersed(fs *flag.FlagSet, args []string) error {
+	return fs.Parse(reorderFlags(fs, args))
+}
+
+func reorderFlags(fs *flag.FlagSet, args []string) []string {
+	var flags, pos []string
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if a == "--" {
+			pos = append(pos, args[i+1:]...)
+			break
+		}
+		if a == "-" || !strings.HasPrefix(a, "-") {
+			pos = append(pos, a)
+			continue
+		}
+		flags = append(flags, a)
+		name := strings.TrimLeft(a, "-")
+		if eq := strings.IndexByte(name, '='); eq >= 0 {
+			continue
+		}
+		f := fs.Lookup(name)
+		if f == nil {
+			continue
+		}
+		if b, ok := f.Value.(boolFlag); ok && b.IsBoolFlag() {
+			continue
+		}
+		if i+1 < len(args) {
+			flags = append(flags, args[i+1])
+			i++
+		}
+	}
+	return append(flags, pos...)
 }
 
 func (a *app) loadConfig(path string) (config.Config, error) {

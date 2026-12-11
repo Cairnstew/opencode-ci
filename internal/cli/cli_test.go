@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -133,6 +134,96 @@ Do the thing.
 	code, _, _ = runCLI(t, "prompt", "lint", "--strict", warnDir)
 	if code != 1 {
 		t.Fatalf("--strict should fail on a warning-only template, got %d", code)
+	}
+}
+
+func TestPromptLintAcceptsFlagAfterPath(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, "warn.md", `---
+description: Warns only
+---
+## Task
+Do the thing.
+`)
+	code, out, stderr := runCLI(t, "prompt", "lint", dir, "--strict")
+	if code != 1 {
+		t.Fatalf("flags after a path should still apply: code=%d out=%s stderr=%s", code, out, stderr)
+	}
+	if !strings.Contains(out, "warning") && !strings.Contains(out, "finding") {
+		t.Fatalf("expected lint findings, got %s", out)
+	}
+}
+
+func TestPromptNewCreatesLintCleanTemplate(t *testing.T) {
+	dir := t.TempDir()
+	code, out, stderr := runCLI(t, "prompt", "new", "demo", "--dir", dir, "--description", "A demo task")
+	if code != 0 {
+		t.Fatalf("prompt new failed: code=%d out=%s stderr=%s", code, out, stderr)
+	}
+	path := filepath.Join(dir, "demo.md")
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("template not created: %v", err)
+	}
+	code, out, stderr = runCLI(t, "prompt", "lint", "--strict", path)
+	if code != 0 {
+		t.Fatalf("scaffold is not lint-clean: code=%d out=%s stderr=%s", code, out, stderr)
+	}
+
+	code, _, _ = runCLI(t, "prompt", "new", "demo", "--dir", dir)
+	if code != 1 {
+		t.Fatalf("want refusal to overwrite, got %d", code)
+	}
+	code, _, _ = runCLI(t, "prompt", "new", "demo", "--dir", dir, "--force")
+	if code != 0 {
+		t.Fatalf("--force should overwrite, got %d", code)
+	}
+}
+
+func TestPromptNewRejectsBadName(t *testing.T) {
+	code, _, stderr := runCLI(t, "prompt", "new", "../evil", "--dir", t.TempDir())
+	if code != 2 {
+		t.Fatalf("want usage error, got %d (%s)", code, stderr)
+	}
+}
+
+func TestPromptListDedupesLocalShadow(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, "review.md", `---
+name: review
+description: local review
+agent: plan
+---
+## Task
+Do it.
+
+## Constraints
+- Do not touch other files.
+
+## Output
+Return a summary.
+`)
+	code, out, stderr := runCLI(t, "prompt", "list", "--dir", dir, "--json")
+	if code != 0 {
+		t.Fatalf("prompt list failed: code=%d stderr=%s", code, stderr)
+	}
+	var got []struct {
+		Name        string
+		Description string
+	}
+	if err := json.Unmarshal([]byte(out), &got); err != nil {
+		t.Fatalf("decode list: %v\n%s", err, out)
+	}
+	count := 0
+	for _, tmpl := range got {
+		if tmpl.Name == "review" {
+			count++
+			if tmpl.Description != "local review" {
+				t.Errorf("local template did not win: %q", tmpl.Description)
+			}
+		}
+	}
+	if count != 1 {
+		t.Fatalf("review listed %d times, want 1", count)
 	}
 }
 

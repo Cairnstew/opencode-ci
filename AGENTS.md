@@ -20,6 +20,7 @@ just build                       # ./bin/opencode-ci
 nix build .#opencode-ci
 nix flake check --no-build
 ./bin/opencode-ci prompt lint --strict prompts/
+./bin/opencode-ci prompt new <name>       # scaffold a template
 ```
 
 Go is not installed globally on the author's machine; use `nix shell nixpkgs#go`
@@ -53,7 +54,7 @@ Go is not installed globally on the author's machine; use `nix shell nixpkgs#go`
 | Model chain rules | `internal/chain/chain.go`, `chain_test.go`, `docs/configuration.md` |
 | Config fields/defaults | `internal/config/config.go`, `config_test.go`, `schema/opencode-ci.schema.json`, `docs/configuration.md` |
 | opencode invocation | `internal/runner/runner.go`, `runner_test.go` |
-| Prompt templates/rules | `internal/prompt/builtin/*.md`, `internal/prompt/prompt.go`, `docs/efficiency.md` |
+| Prompt templates/rules | `internal/prompt/builtin/*.md`, `internal/prompt/prompt.go`, `docs/prompts.md`, `docs/efficiency.md` |
 | GitHub outputs | `internal/github/github.go`, `internal/cli/*_cmd.go`, `action.yml` |
 | Packaging | `flake.nix`, `.goreleaser.yaml` |
 
