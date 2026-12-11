@@ -1,0 +1,136 @@
+name: opencode harden
+
+# Manual hardening run for this repository only.
+#
+# It chains the built-in templates: `harden` surveys, plans, hardens and
+# modularizes in verified phases; `verify` runs the checkers again and fixes
+# only failures the change caused. Default mode is `plan` (read-only).
+#
+# In `apply` mode it pushes the changes to `opencode/harden-<run_id>` and stops
+# there. A human opens the pull request, so the normal checks run and nothing
+# merges automatically.
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "plan (read-only) or apply (edit and push a branch)"
+        type: choice
+        options: [plan, apply]
+        default: plan
+      scope:
+        description: "Focus area (optional; blank means the whole project)"
+        type: string
+        default: ""
+      max-files:
+        description: "Change budget passed to the templates"
+        type: string
+        default: "8 files"
+      verify:
+        description: "Run the chained verifier after hardening"
+        type: boolean
+        default: true
+      confirm-spend:
+        description: "I understand this consumes OpenCode Go budget"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  id-token: write
+
+concurrency:
+  group: opencode-harden-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  harden:
+    if: inputs.confirm-spend == true
+    environment: production
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Restore usage ledger
+        uses: actions/cache/restore@v6
+        with:
+          path: .opencode-ci/ledger.jsonl
+          key: opencode-ledger-${{ github.ref_name }}-${{ github.run_id }}
+          restore-keys: |
+            opencode-ledger-${{ github.ref_name }}-
+            opencode-ledger-
+
+      - name: Check usage budget
+        id: gate
+        uses: ./
+        with:
+          command: gate
+          oidc: true
+          exit-on: never
+
+      - name: Harden and modularize
+        id: harden
+        if: steps.gate.outputs.should_run == 'true'
+        uses: ./
+        with:
+          command: run
+          prompt-template: harden
+          vars: |
+            mode=${{ inputs.mode }}
+            scope=${{ inputs.scope }}
+            max_files=${{ inputs.max-files }}
+          agent: build
+          artifacts-dir: .opencode-ci
+          timeout: 60m
+          oidc: true
+
+      - name: Verify the change
+        id: verify
+        if: inputs.verify && steps.harden.outputs.exit_code == '0'
+        uses: ./
+        with:
+          command: run
+          prompt-template: verify
+          vars: |
+            mode=${{ inputs.mode == 'apply' && 'fix' || 'report' }}
+            max_files=${{ inputs.max-files }}
+          context: ${{ steps.harden.outputs.response_file }}
+          agent: build
+          artifacts-dir: .opencode-ci/verify
+          timeout: 30m
+          oidc: true
+
+      - name: Save usage ledger
+        if: always()
+        uses: actions/cache/save@v6
+        with:
+          path: .opencode-ci/ledger.jsonl
+          key: opencode-ledger-${{ github.ref_name }}-${{ github.run_id }}
+
+      - name: Push hardening branch
+        if: inputs.mode == 'apply' && steps.harden.outputs.exit_code == '0'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          branch="opencode/harden-${GITHUB_RUN_ID}"
+          git status --porcelain
+          if git diff --quiet && [ -z "$(git ls-files --others --exclude-standard)" ]; then
+            echo "::notice::harden produced no changes"
+            exit 0
+          fi
+          git config user.name "opencode-ci[bot]"
+          git config user.email "opencode-ci[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git add -A
+          git commit -m "opencode: harden and modularize"
+          git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:${branch}"
+          echo "::notice::pushed ${branch}; open a pull request to run checks"
+
+      - name: Skipped (budget)
+        if: steps.gate.outputs.should_run != 'true'
+        run: |
+          echo "::warning title=opencode skipped::${{ steps.gate.outputs.reason }}"

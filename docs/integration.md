@@ -443,7 +443,7 @@ from the response artifact and runs the project's checkers.
     prompt-template: verify
     vars: |
       mode=fix
-    context: .opencode-ci/response.md
+    context: ${{ steps.harden.outputs.response_file }}
 ```
 
 Use them from a manual `workflow_dispatch` with a spend confirmation, not a
