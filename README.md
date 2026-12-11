@@ -117,6 +117,9 @@ Restrict the environment to `main` and release tags (deployment branch policy).
 PR jobs cannot use it by design; use a repo-scoped key or a separate
 low-budget environment for PR work.
 
+Full entitlement, scope, and workspace-isolation requirements:
+[`docs/credentials.md`](docs/credentials.md).
+
 **Stored key** — set repository secret `OPENCODE_API_KEY` and pass
 `opencode-api-key: ${{ secrets.OPENCODE_API_KEY }}` (or `oidc: false` with that
 input). GitHub repository secrets are visible to every branch and tag. An

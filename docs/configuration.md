@@ -31,6 +31,9 @@ Environment overrides (applied after the file):
 
 ## Key resolution
 
+Entitlement and scope requirements are in
+[`credentials.md`](credentials.md).
+
 The API key is resolved in this order:
 
 1. `--key`

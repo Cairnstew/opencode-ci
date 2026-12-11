@@ -249,6 +249,10 @@ cannot add a "build diff" step before the called workflow.
 
 ## 5. Auth: OIDC vs secret
 
+Entitlement and scope requirements are in
+[`credentials.md`](credentials.md). Read that first if you are unsure whether a
+key can read usage or use a model.
+
 ### OIDC (recommended)
 
 ```yaml
