@@ -36,6 +36,13 @@ Built-ins ship inside the binary, so `--prompt-template review` works without a
 | `review` | plan | Read-only diff review (built-in `plan` agent). |
 | `triage` | plan | Classify and plan without editing. |
 | `docs` | build | Update docs to match a change. |
+| `harden` | build | Survey, harden, and modularize a project in verified phases. |
+| `verify` | build | Run the project's checkers and fix only caused failures. |
+
+`harden` and `verify` are a pair: `harden` returns a handoff, `verify` consumes
+it and runs the project's own checkers. Use them from a manual
+`workflow_dispatch`, not a scheduled workflow. See
+[`harden.md`](harden.md).
 
 The templates use OpenCode's built-in `build` and `plan` agents so they work in
 any repository. If your project defines a dedicated `reviewer` or `planner`

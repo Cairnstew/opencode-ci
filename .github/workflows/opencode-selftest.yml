@@ -17,9 +17,22 @@ on:
         options: [oidc, secret]
         default: oidc
       prompt:
-        description: "Prompt for the run command"
+        description: "Prompt for the run command (ignored when a template is chosen)"
         type: string
         default: "Reply with exactly: OK"
+      template:
+        description: "Built-in template to discharge instead of the inline prompt"
+        type: choice
+        options: [none, implement, review, fix-ci, triage, docs, harden, verify]
+        default: none
+      scope:
+        description: "Template variable: scope"
+        type: string
+        default: ""
+      mode:
+        description: "Template variable: mode (for example plan or fix)"
+        type: string
+        default: ""
       confirm-spend:
         description: "I understand this may consume OpenCode Go budget"
         type: boolean
@@ -55,8 +68,11 @@ jobs:
         uses: ./
         with:
           command: ${{ inputs.command }}
-          prompt: ${{ inputs.prompt }}
-          prompt-template: ""
+          prompt: ${{ inputs.template == 'none' && inputs.prompt || '' }}
+          prompt-template: ${{ inputs.template == 'none' && '' || inputs.template }}
+          vars: |
+            scope=${{ inputs.scope }}
+            mode=${{ inputs.mode }}
           artifacts-dir: .opencode-ci
           exit-on: never
           fail-on-warn: "false"
