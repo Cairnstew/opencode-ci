@@ -159,6 +159,33 @@ func TestLoadNamedMissing(t *testing.T) {
 	}
 }
 
+func TestBuiltinPRReviewFix(t *testing.T) {
+	tmpl, err := LoadNamed(t.TempDir(), "pr-review-fix")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tmpl.Agent != "build" {
+		t.Errorf("agent = %q, want build", tmpl.Agent)
+	}
+	for _, marker := range []string{"## Task", "## Review", "## Fixing", "## Constraints", "## Output", "## Verdict"} {
+		if !strings.Contains(tmpl.Body, marker) {
+			t.Errorf("missing marker %q", marker)
+		}
+	}
+	out, err := Render(tmpl, RenderOptions{NoPreamble: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out, "<no value>") {
+		t.Errorf("unrendered variable left in pr-review-fix:\n%s", out)
+	}
+	for _, want := range []string{"Mode: fix", "Change budget: 6 files"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("default value missing %q:\n%s", want, out)
+		}
+	}
+}
+
 func TestBuiltinRunnerTemplates(t *testing.T) {
 	cases := []struct {
 		name    string

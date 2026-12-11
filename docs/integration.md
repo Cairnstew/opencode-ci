@@ -178,6 +178,24 @@ Key points:
 - `install-opencode: false` if the runner already has `opencode`;
   `setup-go: false` if Go is already installed.
 
+### Review a PR and fix blockers
+
+`pr-review-fix` folds review and repair into one run. It reports findings by
+severity, fixes `blocker`/`major` issues in place with the smallest change, and
+returns `## Verdict`, `## Findings`, `## Changes`, and `## Verification`. It
+makes no edits when the diff is sound, so the same template works for a
+read-only `mode=review` job.
+
+[`examples/pr-review-fix.yml`](../examples/pr-review-fix.yml) is the complete
+wiring: gate, diff, run in `fix` mode, commit any changes back to the PR head
+branch, and update a single review comment in place. Two constraints matter:
+
+- Same-repository, non-draft PRs only. A fork PR gets neither secrets nor a
+  writable token, so the example excludes it.
+- The push uses `GITHUB_TOKEN`, which does not start another workflow. There is
+  no review loop, but CI does not re-run on the fix commit. Push with a GitHub
+  App token or a fine-grained PAT when that commit must be checked.
+
 ### Full action inputs
 
 See [`action.yml`](../action.yml). The most useful ones:
@@ -413,8 +431,8 @@ Treat this as best-effort; the static caps and pace cap remain authoritative.
 
 ## 7. Prompt templates
 
-Built-in templates work without adding files: `implement`, `review`, `fix-ci`,
-`triage`, `docs`, `harden`, `verify`.
+Built-in templates work without adding files: `implement`, `review`,
+`pr-review-fix`, `fix-ci`, `triage`, `docs`, `harden`, `verify`.
 
 ```yaml
 with:

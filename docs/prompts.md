@@ -155,7 +155,8 @@ The composite action is the product surface; a new workflow is usually a thin
 wrapper around it. To add one:
 
 1. **Copy an example.** Start from `examples/gate-only.yml`,
-   `examples/pr-review.yml`, or `examples/harden-project.yml`.
+   `examples/pr-review.yml`, `examples/pr-review-fix.yml`, or
+   `examples/harden-project.yml`.
 2. **Default to safe.** `workflow_dispatch` with a `confirm-spend` input for
    anything that calls the model. Use `plan`/`report` modes by default.
 3. **Gate first.** Put `command: gate` before the paid step and branch on
