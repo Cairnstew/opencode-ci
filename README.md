@@ -283,8 +283,8 @@ with the skipped rungs and whether a static or pace cap bound them.
 
 The project treats prompts as code:
 
-- **Built-in templates**: `implement`, `review`, `pr-review-fix`, `fix-ci`,
-  `triage`, `docs`, `harden`, `verify`.
+- **Built-in templates**: `implement`, `review`, `pr-review-fix`, `issue-fix`,
+  `fix-ci`, `triage`, `docs`, `harden`, `verify`.
 - **Scaffold a new one** with `opencode-ci prompt new <name>`; it writes a
   lint-clean skeleton. See [`docs/prompts.md`](docs/prompts.md).
 - **A hardening runner**: `harden` surveys a project, hardens and modularizes
