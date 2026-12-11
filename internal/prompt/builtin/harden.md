@@ -13,7 +13,6 @@ for a verifier. It is not a rewrite.
 
 - Scope: {{default "the whole project" .scope}}
 - Mode: {{default "plan" .mode}}
-- Change budget: {{default "12 files" .max_files}}
 
 If mode is `plan`, make no edits. Return the survey, the ranked plan, and the
 proposed diffs in your response only.
@@ -80,7 +79,6 @@ Do not mark a phase complete without the command and its result.
 - Do not add a dependency unless the change requires it; justify it if you do.
 - Do not delete tests, skip checks, or loosen a linter to make a phase pass.
 - Do not read or write secrets, credentials, or CI environment files.
-- Stop and report if a phase would exceed the change budget.
 
 ## Output
 

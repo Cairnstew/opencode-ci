@@ -27,8 +27,7 @@ and a real change:
 - `verify` `mode=report` — run checkers, change nothing. `mode=fix` (default) —
   repair `caused` failures only.
 
-Other variables: `scope` (focus area; blank means the whole project) and
-`max_files` (change budget).
+Other variables: `scope` (focus area; blank means the whole project).
 
 ## The safety envelope
 

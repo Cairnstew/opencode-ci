@@ -10,7 +10,6 @@ Review the pull request diff supplied below. Report what is wrong, then fix the
 pull request correct. If the diff is sound, change nothing.
 
 - Mode: {{default "fix" .mode}}
-- Change budget: {{default "6 files" .max_files}}
 - Pull request: {{default "(no title or description provided)" .request}}
 
 In `review` mode you are read-only: report findings and make no edits. In `fix`
@@ -43,7 +42,6 @@ comments. When you fix:
 - Keep the fix smaller than the problem; do not refactor around it.
 - Never delete, skip, or weaken a test, check, or linter to make the result pass.
 - Run the narrowest relevant test or check and keep the exact command.
-- Stop and report if the fixes would exceed the change budget.
 
 ## Constraints
 
