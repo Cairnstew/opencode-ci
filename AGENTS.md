@@ -40,7 +40,10 @@ Go is not installed globally on the author's machine; use `nix shell nixpkgs#go`
    them.
 6. **Prompts are linted.** Any template change must pass
    `opencode-ci prompt lint --strict`.
-7. **Subagents are not used here** (this repo is small); just work directly.
+7. **Never widen credential scope.** Do not write `OPENCODE_API_KEY` to
+   `GITHUB_ENV`. Pass it to the run step only; keep `auth.json` under an
+   ephemeral `XDG_DATA_HOME`; scrub artifacts before upload.
+8. **Subagents are not used here** (this repo is small); just work directly.
 
 ## Where to change what
 

@@ -67,7 +67,7 @@ inputs:
     required: false
     default: ""
   oidc:
-    description: "Exchange a GitHub OIDC token for an OpenCode access token (no stored secret). Requires permissions: id-token: write."
+    description: "Exchange a GitHub OIDC token for an OpenCode access token (no stored secret). Requires permissions: id-token: write and the credential's environment."
     required: false
     default: "false"
   oidc-client-id:

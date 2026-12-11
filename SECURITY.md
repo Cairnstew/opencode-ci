@@ -27,6 +27,12 @@ variable:
 
 ## Secrets
 
+- **Prefer OIDC** (one-hour token, no stored secret). The credential is
+  environment-scoped and the environment is restricted to `main`/`v*`.
+- If you must store a key, use an encrypted GitHub secret and pass
+  `opencode-api-key: ${{ secrets.OPENCODE_API_KEY }}` (composite actions cannot
+  read `secrets` directly). Do not use the production credential for PR jobs;
+  use a separate low-budget key.
 - The API key is read from `--key`, `--key-file`, `keyEnv`, or opencode's
   `auth.json`. It is never printed. The logger redacts registered secrets and
   the GitHub integration emits `::add-mask::` for the key.
@@ -34,10 +40,19 @@ variable:
   Existing provider entries are preserved.
 - `gate` and `usage` only need the usage endpoint. Use a dedicated key for CI so
   it can be rotated without touching developer machines.
-- Prefer GitHub encrypted secrets over plain workflow env values. The composite
-  action takes the key as an input (`opencode-api-key`) because composite
-  actions cannot read `secrets` directly; pass
-  `${{ secrets.OPENCODE_API_KEY }}`.
+
+## Repository controls
+
+- `main` is protected by a ruleset: PR required, linear history, no
+  deletions/force pushes, required `Test`/`Nix`/`Secrets`/`Actions` checks.
+- `v*` tags cannot be deleted, force-updated, or moved.
+- `production` restricts the credential to `main`/`v*`; admins cannot bypass.
+- Secret scanning and push protection are enabled; Dependabot security updates
+  are enabled.
+- The default workflow token is read-only
+  (`can_approve_pull_request_reviews: false`).
+- `CODEOWNERS` marks workflows, `action.yml`, and credential-handling code.
+- The `Security` workflow runs gitleaks and actionlint on every PR/push.
 
 ## Artifacts
 
