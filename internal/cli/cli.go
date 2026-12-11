@@ -17,6 +17,7 @@ import (
 	"github.com/Cairnstew/opencode-ci/internal/gate"
 	"github.com/Cairnstew/opencode-ci/internal/github"
 	"github.com/Cairnstew/opencode-ci/internal/logx"
+	"github.com/Cairnstew/opencode-ci/internal/prompt"
 	"github.com/Cairnstew/opencode-ci/internal/usage"
 	"github.com/Cairnstew/opencode-ci/internal/version"
 )
@@ -246,6 +247,72 @@ func parseVars(pairs []string) (map[string]string, error) {
 		out[k] = v
 	}
 	return out, nil
+}
+
+// promptRenderOptions builds the inputs shared by `run` and `prompt render`:
+// variables, repository context, and an optional diff. Reads are bounded by the
+// same byte budget Render uses for truncation, so a large file cannot allocate
+// without limit before it is shortened.
+func promptRenderOptions(vars map[string]string, contexts stringList, diffPath string, maxContextBytes int, noPreamble bool) (prompt.RenderOptions, error) {
+	ctxFiles := make([]prompt.ContextFile, 0, len(contexts))
+	for _, path := range contexts {
+		data, rerr := readFileLimited(path, maxContextBytes)
+		if rerr != nil {
+			return prompt.RenderOptions{}, fmt.Errorf("read context %s: %w", path, rerr)
+		}
+		ctxFiles = append(ctxFiles, prompt.ContextFile{Path: path, Content: string(data)})
+	}
+	diff, err := readDiffLimited(diffPath, maxContextBytes)
+	if err != nil {
+		return prompt.RenderOptions{}, err
+	}
+	return prompt.RenderOptions{
+		Vars:            vars,
+		Context:         ctxFiles,
+		Diff:            diff,
+		MaxContextBytes: maxContextBytes,
+		NoPreamble:      noPreamble,
+		Now:             nowUTC(),
+	}, nil
+}
+
+func readDiffLimited(path string, max int) (string, error) {
+	switch path {
+	case "":
+		return "", nil
+	case "-":
+		data, err := readAllLimited(os.Stdin, max)
+		if err != nil {
+			return "", fmt.Errorf("read diff from stdin: %w", err)
+		}
+		return string(data), nil
+	default:
+		data, err := readFileLimited(path, max)
+		if err != nil {
+			return "", fmt.Errorf("read diff %s: %w", path, err)
+		}
+		return string(data), nil
+	}
+}
+
+func readFileLimited(path string, max int) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return readAllLimited(f, max)
+}
+
+func readAllLimited(r io.Reader, max int) ([]byte, error) {
+	if max <= 0 {
+		return io.ReadAll(r)
+	}
+	limit := int64(max)
+	if max < int(^uint(0)>>1) {
+		limit++ // read one byte past the budget so Render can mark truncation
+	}
+	return io.ReadAll(io.LimitReader(r, limit))
 }
 
 func writeJSON(w io.Writer, v any) error {

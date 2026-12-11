@@ -31,3 +31,26 @@ func TestRedactArtifacts(t *testing.T) {
 		t.Fatalf("clean file modified: %q", b)
 	}
 }
+
+func TestRedactArtifactsSkipsSymlinks(t *testing.T) {
+	dir := t.TempDir()
+	outsideDir := t.TempDir()
+	outside := filepath.Join(outsideDir, "outside.txt")
+	secret := "super-secret-key-456"
+	if err := os.WriteFile(outside, []byte("token="+secret+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(dir, "link.txt")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+
+	redactArtifacts(dir, []string{secret}, nil)
+
+	data, err := os.ReadFile(outside)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), secret) {
+		t.Fatalf("redaction followed a symlink outside the artifact directory: %q", data)
+	}
+}
