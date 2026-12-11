@@ -196,21 +196,33 @@ branch, and update a single review comment in place. Two constraints matter:
   no review loop, but CI does not re-run on the fix commit. Push with a GitHub
   App token or a fine-grained PAT when that commit must be checked.
 
-### Triage an issue and fix it when actionable
+### Triage an issue, fix it, and settle it
 
 `issue-fix` reads one issue, classifies it `actionable`/`needs-info`/`invalid`,
 and in `fix` mode implements only the actionable case. The first output line is a
 machine-readable `VERDICT:` so a workflow can branch on it, and the prompt
 treats the issue body as untrusted data rather than instructions.
 
-[`examples/issue-fix.yml`](../examples/issue-fix.yml) is the complete wiring:
+[`examples/issue-fix.yml`](../examples/issue-fix.yml) drives the issue to a final
+state without a human in the loop:
 
-- `issues: opened|reopened` runs `review` mode (read-only) and posts one
-  triage comment with the verdict, analysis, plan, and check commands.
-- Adding the `opencode-fix` label runs `fix` mode: push
-  `opencode/issue-<n>` and open a pull request whose body is `Fixes #<n>`.
-- Setting the repository variable `OPENCODE_ISSUE_AUTOFIX=true` runs `fix` mode
-  directly on open for trusted authors.
+| Verdict | What the workflow does |
+|---|---|
+| `actionable` | push `opencode/issue-<n>`, open a pull request with `Fixes #<n>`, merge it, close the issue as `completed` |
+| `invalid` | close as `not planned` |
+| `needs-info` | comment with what is missing; leave the issue open |
+
+Triggers: `issues: opened|reopened` for read-only triage, the `opencode-fix`
+label for `fix` mode, and the repository variable
+`OPENCODE_ISSUE_AUTOFIX=true` to run `fix` mode on open for trusted authors.
+
+Opening a pull request is not enough to close an issue: GitHub applies
+`Fixes #<n>` only when the pull request is merged into the default branch, so the
+workflow merges it itself. That merge uses `GITHUB_TOKEN`, which starts no
+workflow for the fix branch or the bot-created pull request, so required status
+checks cannot gate it. Set `OPENCODE_ISSUE_AUTOMERGE=false` on a protected
+`main`, or push and merge with a GitHub App token or fine-grained PAT so the
+normal checks run first.
 
 The issue body is passed with `context`, not `vars`: the `vars` input is
 newline-separated, so a multi-line value would be split into invalid
