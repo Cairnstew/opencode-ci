@@ -138,10 +138,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          persist-credentials: false
           fetch-depth: 0
 
       - name: Run opencode-ci
-        uses: Cairnstew/opencode-ci@v0.2.4
+        uses: Cairnstew/opencode-ci@v0.3.0
         with:
           command: ${{ inputs.command }}
           prompt: ${{ inputs.prompt }}

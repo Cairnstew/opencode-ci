@@ -189,21 +189,21 @@ func (a *app) cmdRun(args []string) int {
 	}
 
 	// ── auth ────────────────────────────────────────────────────────────────
+	apiKey := usageRes.key
 	if !*noAuth {
-		key := usageRes.key
-		if key == "" {
+		if apiKey == "" {
 			k, source, kerr := usage.ResolveKey(uo.key, uo.keyFile, cfg.KeyEnv, "")
 			if kerr != nil {
 				a.log.Warn("no API key for auth.json; relying on existing opencode auth", "error", kerr.Error())
 			} else {
-				key = k
+				apiKey = k
 				a.log.Debug("resolved API key for auth.json", "source", source)
 			}
 		}
-		if key != "" {
-			a.gh.Mask(key)
-			a.log.AddSecret(key)
-			path, aerr := usage.EnsureAuth(*authDir, cfg.Run.AuthProvider, key)
+		if apiKey != "" {
+			a.gh.Mask(apiKey)
+			a.log.AddSecret(apiKey)
+			path, aerr := usage.EnsureAuth(*authDir, cfg.Run.AuthProvider, apiKey)
 			if aerr != nil {
 				fmt.Fprintf(a.stderr, "opencode-ci run: auth.json: %v\n", aerr)
 				return 1
@@ -289,6 +289,10 @@ func (a *app) cmdRun(args []string) int {
 		MonthlyAfter:  after,
 	})
 	_ = os.WriteFile(filepath.Join(runDir, "summary.md"), []byte(summary), 0o644)
+
+	// Scrub every artifact before the action uploads it. The credential is not
+	// part of the prompt, but a tool or agent can echo environment values.
+	redactArtifacts(runDir, credentialCandidates(apiKey), a.log)
 
 	if !*noGitHub && a.gh.Enabled {
 		_ = a.gh.AppendSummary(summary)
@@ -415,6 +419,21 @@ func runOutputs(res *runner.Result, model string, deltas map[string]float64, deg
 		outs[name+"_delta"] = strconv.FormatFloat(d, 'f', 2, 64)
 	}
 	return outs
+}
+
+// credentialCandidates returns the resolved key plus any key exported by the
+// environment, so --no-auth runs still scrub artifacts.
+func credentialCandidates(apiKey string) []string {
+	out := make([]string, 0, 4)
+	if apiKey != "" {
+		out = append(out, apiKey)
+	}
+	for _, name := range []string{"OPENCODE_API_KEY", "OPENCODE_GO_API_KEY", "OPENCODE_ZEN_API_KEY"} {
+		if v := os.Getenv(name); v != "" {
+			out = append(out, v)
+		}
+	}
+	return out
 }
 
 func sanitizeID(s string) string {

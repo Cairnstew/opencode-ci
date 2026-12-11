@@ -6,6 +6,25 @@ Please report vulnerabilities privately through GitHub's **Security → Report a
 vulnerability** flow, or email the maintainer. Do not open a public issue for a
 secret-handling or supply-chain problem.
 
+## Key isolation
+
+The credential is treated as a per-step secret, not a job-wide environment
+variable:
+
+- The composite action does **not** write the key to `GITHUB_ENV`. It is passed
+  only to the `Run opencode-ci` step's `env`, so later steps (artifact upload,
+  caller steps) never inherit it.
+- `auth.json` is written under an ephemeral `XDG_DATA_HOME` in
+  `$RUNNER_TEMP/opencode-ci-data`, with `umask 077`, and the directory is
+  deleted when the run step exits.
+- Before artifacts are uploaded, the CLI replaces any occurrence of the
+  credential in `prompt.md`, `events.ndjson`, `stderr.log`, `response.md`,
+  `run.json`, and the summary with `[REDACTED]`. This covers an agent or tool
+  echoing an environment value.
+- OIDC exchanges a one-hour token; no long-lived key is stored.
+- Environment deployment branch policies restrict the OIDC credential/secret to
+  `main` and `v*` tags. PR refs and forks cannot use it.
+
 ## Secrets
 
 - The API key is read from `--key`, `--key-file`, `keyEnv`, or opencode's

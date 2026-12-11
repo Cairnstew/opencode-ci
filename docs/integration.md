@@ -40,7 +40,8 @@ Add this to `.github/workflows/opencode-gate.yml`:
 name: opencode gate
 
 on:
-  pull_request:
+  push:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -54,7 +55,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: Cairnstew/opencode-ci@v0.2.4
+      - uses: Cairnstew/opencode-ci@v0.3.0
         id: gate
         with:
           command: gate
@@ -80,6 +81,27 @@ jobs:
 If you want a blocked gate to fail the required check directly, use
 `exit-on: block` and drop the `if:` step.
 
+**PRs cannot use the `production` environment credential.** Restrict the
+environment to `main` and `v*` tags, and use a repo-scoped key for PR jobs (or a
+separate low-budget environment/credential). On a PR, swap the auth block for:
+
+```yaml
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      # ...
+      - uses: Cairnstew/opencode-ci@v0.3.0
+        with:
+          command: gate
+          oidc: false
+          opencode-api-key: ${{ secrets.OPENCODE_API_KEY }}
+          exit-on: never
+```
+
 ---
 
 ## 3. Action directly (run an agent)
@@ -96,11 +118,9 @@ on:
 permissions:
   contents: read
   pull-requests: write
-  id-token: write
 
 jobs:
   review:
-    environment: production
     if: >-
       github.event.pull_request.draft == false &&
       github.event.pull_request.head.repo.full_name == github.repository
@@ -113,10 +133,11 @@ jobs:
 
       - name: Gate
         id: gate
-        uses: Cairnstew/opencode-ci@v0.2.4
+        uses: Cairnstew/opencode-ci@v0.3.0
         with:
           command: gate
-          oidc: true
+          oidc: false
+          opencode-api-key: ${{ secrets.OPENCODE_API_KEY }}
           exit-on: never
 
       - name: Build diff
@@ -126,7 +147,7 @@ jobs:
       - name: Review
         id: review
         if: steps.gate.outputs.should_run == 'true'
-        uses: Cairnstew/opencode-ci@v0.2.4
+        uses: Cairnstew/opencode-ci@v0.3.0
         with:
           command: run
           prompt-template: review      # built-in; no prompts/ needed
@@ -134,7 +155,8 @@ jobs:
           model: opencode-go/deepseek-v4.1-flash
           artifacts-dir: .opencode-ci/review
           timeout: 30m
-          oidc: true
+          oidc: false
+          opencode-api-key: ${{ secrets.OPENCODE_API_KEY }}
 
       - name: Post comment
         if: steps.review.outputs.response_file != ''
@@ -250,6 +272,38 @@ reusable workflow's `environment` input) to it.
 > Runs longer than one hour outlive the token. The default run timeout is 45m;
 > for longer jobs use a stored key instead.
 
+### Protect the environment
+
+An environment-scoped credential is only as strong as the environment's
+deployment branch policy. Restrict `production` to `main` and release tags so a
+PR branch or fork cannot use it:
+
+```bash
+gh api --method PUT repos/OWNER/REPO/environments/production --input - <<'JSON'
+{
+  "can_admins_bypass": false,
+  "deployment_branch_policy": {
+    "protected_branches": false,
+    "custom_branch_policies": true
+  }
+}
+JSON
+
+gh api --method POST repos/OWNER/REPO/environments/production/deployment-branch-policies \
+  --input - <<'JSON'
+{ "name": "main", "type": "branch" }
+JSON
+
+gh api --method POST repos/OWNER/REPO/environments/production/deployment-branch-policies \
+  --input - <<'JSON'
+{ "name": "v*", "type": "tag" }
+JSON
+```
+
+The same restriction applies to environment secrets: a PR job cannot read them.
+That is the point. Use a repo-scoped key (with a fork guard) or a separate
+low-budget environment for PR work.
+
 ### Stored key
 
 ```bash
@@ -261,7 +315,7 @@ gh secret set OPENCODE_API_KEY --repo OWNER/REPO --env production
 ```
 
 ```yaml
-- uses: Cairnstew/opencode-ci@v0.2.4
+- uses: Cairnstew/opencode-ci@v0.3.0
   with:
     command: gate
     oidc: false
@@ -473,6 +527,7 @@ artifact steps.
 | `go: command not found` | `setup-go: false` but the runner has no Go. |
 | Scheduled jobs stop running | Check the gate summary; the monthly/weekly caps are likely exhausted. |
 | Fork PR has no credentials | Expected. Secrets/OIDC are not available to fork PRs. |
+| PR job fails with "environment not allowed" | The environment's branch policy restricts it to `main`/tags. Use a repo-scoped key for PRs or a separate environment. |
 | Token expires mid-run | OIDC tokens last one hour; keep `timeout` under 60m or use a stored key. |
 
 Exit codes: `0` allow, `10` warn (with fail-on-warn), `20` blocked, `21`
@@ -495,6 +550,8 @@ post-run delta exceeded, `30` usage unavailable with `onUsageError: block`,
 - [ ] `.opencode-ci.json` committed with thresholds and a chain.
 - [ ] `permissions: contents: read` (+ `id-token: write` for OIDC).
 - [ ] `environment: production` when using an environment-scoped credential.
+- [ ] Environment restricted to `main` and release tags.
+- [ ] PR jobs use a repo-scoped key or a separate environment, never the production credential.
 - [ ] Gate step added; `should_run` guards the paid step.
 - [ ] Prompt source chosen (built-in or `prompts/`); lint passes.
 - [ ] Artifacts reviewed or `upload-artifacts: false`.

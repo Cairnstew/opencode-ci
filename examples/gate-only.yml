@@ -1,5 +1,9 @@
 # Cheapest useful integration: gate paid work before a job that would spend.
 #
+# PRs use a repo-scoped key because the production environment credential is
+# restricted to main/tags. On main/tags you can switch to oidc: true +
+# environment: production instead.
+#
 # `exit-on: never` makes the gate a data-only step; the job then decides from
 # `should_run`. Use `exit-on: block` instead if a blocked gate should fail CI.
 name: opencode gate
@@ -10,21 +14,22 @@ on:
 
 permissions:
   contents: read
-  id-token: write
 
 jobs:
   gate:
-    environment: production
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Check usage budget
         id: gate
-        uses: Cairnstew/opencode-ci@v0.2.4
+        uses: Cairnstew/opencode-ci@v0.3.0
         with:
           command: gate
-          oidc: true
+          oidc: false
+          opencode-api-key: ${{ secrets.OPENCODE_API_KEY }}
           exit-on: never
 
       - name: Report

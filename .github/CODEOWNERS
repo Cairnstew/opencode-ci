@@ -1,0 +1,8 @@
+# Default owner for everything in this repository.
+* @Cairnstew
+
+# Changes to automation and credentials handling get the most scrutiny.
+/.github/workflows/ @Cairnstew
+/action.yml @Cairnstew
+/internal/usage/ @Cairnstew
+/internal/cli/ @Cairnstew

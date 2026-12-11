@@ -188,16 +188,14 @@ runs:
         fi
         opencode --version
 
-    - name: Configure API key
+    - name: Mask API key
+      if: inputs.opencode-api-key != ''
       shell: bash
       env:
         INPUT_KEY: ${{ inputs.opencode-api-key }}
       run: |
         set -euo pipefail
-        if [ -n "$INPUT_KEY" ]; then
-          echo "::add-mask::$INPUT_KEY"
-          echo "OPENCODE_API_KEY=$INPUT_KEY" >> "$GITHUB_ENV"
-        fi
+        echo "::add-mask::$INPUT_KEY"
 
     - name: Sign in to OpenCode (OIDC)
       id: oidc
@@ -252,7 +250,7 @@ runs:
           exit 1
         fi
         echo "::add-mask::$token"
-        echo "OPENCODE_API_KEY=$token" >> "$GITHUB_ENV"
+        echo "token=$token" >> "$GITHUB_OUTPUT"
 
     - name: Verify credentials
       if: inputs.oidc == 'true' && steps.oidc.outcome == 'failure' && inputs.opencode-api-key == ''
@@ -266,6 +264,13 @@ runs:
       id: run
       shell: bash
       env:
+        # The credential is scoped to this one step. It is deliberately not
+        # written to $GITHUB_ENV, so later steps (upload-artifact, caller
+        # steps) never inherit it.
+        OPENCODE_API_KEY: ${{ steps.oidc.outputs.token || inputs.opencode-api-key }}
+        # opencode writes auth.json under XDG_DATA_HOME; keep it ephemeral and
+        # delete it when this step ends.
+        XDG_DATA_HOME: ${{ runner.temp }}/opencode-ci-data
         INPUT_COMMAND: ${{ inputs.command }}
         INPUT_PROMPT: ${{ inputs.prompt }}
         INPUT_PROMPT_FILE: ${{ inputs.prompt-file }}
@@ -286,6 +291,8 @@ runs:
         INPUT_EXTRA_ARGS: ${{ inputs.extra-args }}
       run: |
         set -euo pipefail
+        umask 077
+        trap 'rm -rf "$XDG_DATA_HOME"' EXIT
 
         args=("$INPUT_COMMAND")
         if [ -n "$INPUT_CONFIG" ]; then args+=(--config "$INPUT_CONFIG"); fi
