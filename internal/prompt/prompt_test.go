@@ -128,3 +128,45 @@ func TestLoadNamedMissing(t *testing.T) {
 		t.Fatal("expected error")
 	}
 }
+
+func TestBuiltinRunnerTemplates(t *testing.T) {
+	cases := []struct {
+		name    string
+		agent   string
+		markers []string
+	}{
+		{
+			name:    "harden",
+			agent:   "build",
+			markers: []string{"## Survey", "## Workstream A", "## Workstream B", "## Handoff"},
+		},
+		{
+			name:    "verify",
+			agent:   "build",
+			markers: []string{"## Discover", "## Classify", "## Chain"},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			tmpl, err := LoadNamed(t.TempDir(), tc.name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tmpl.Agent != tc.agent {
+				t.Errorf("agent = %q, want %q", tmpl.Agent, tc.agent)
+			}
+			for _, m := range tc.markers {
+				if !strings.Contains(tmpl.Body, m) {
+					t.Errorf("missing marker %q", m)
+				}
+			}
+			out, err := Render(tmpl, RenderOptions{NoPreamble: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(out, "<no value>") {
+				t.Errorf("unrendered variable left in %s:\n%s", tc.name, out)
+			}
+		})
+	}
+}

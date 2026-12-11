@@ -414,7 +414,7 @@ Treat this as best-effort; the static caps and pace cap remain authoritative.
 ## 7. Prompt templates
 
 Built-in templates work without adding files: `implement`, `review`, `fix-ci`,
-`triage`, `docs`.
+`triage`, `docs`, `harden`, `verify`.
 
 ```yaml
 with:
@@ -423,6 +423,32 @@ with:
     request=${{ inputs.request }}
     acceptance=${{ inputs.acceptance }}
 ```
+
+`harden` and `verify` chain: `harden` returns a handoff, then `verify` reads it
+from the response artifact and runs the project's checkers.
+
+```yaml
+- uses: Cairnstew/opencode-ci@v0.4.0
+  with:
+    command: run
+    prompt-template: harden
+    vars: |
+      mode=apply
+    artifacts-dir: .opencode-ci
+
+- uses: Cairnstew/opencode-ci@v0.4.0
+  if: steps.harden.outputs.exit_code == '0'
+  with:
+    command: run
+    prompt-template: verify
+    vars: |
+      mode=fix
+    context: .opencode-ci/response.md
+```
+
+Use them from a manual `workflow_dispatch` with a spend confirmation, not a
+scheduled job. See [`examples/harden-project.yml`](../examples/harden-project.yml)
+and [`harden.md`](harden.md).
 
 To customise, commit `prompts/<name>.md` in the target project and set
 `prompt-dir` (default `prompts`). The action's `prompt-template` prefers a local

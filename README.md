@@ -283,7 +283,11 @@ with the skipped rungs and whether a static or pace cap bound them.
 
 The project treats prompts as code:
 
-- **Built-in templates**: `implement`, `review`, `fix-ci`, `triage`, `docs`.
+- **Built-in templates**: `implement`, `review`, `fix-ci`, `triage`, `docs`,
+  `harden`, `verify`.
+- **A hardening runner**: `harden` surveys a project, hardens and modularizes
+  it in verified phases, and hands off to `verify`, which runs the project's own
+  checkers. Both are manual-dispatch only; see [`docs/harden.md`](docs/harden.md).
 - **A CI preamble** that forbids questions, unrelated edits and gratuitous
   refactors, and requires verification commands.
 - **`opencode-ci prompt lint`** flags missing task/output/constraint sections,
