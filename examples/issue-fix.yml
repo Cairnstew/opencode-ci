@@ -26,8 +26,7 @@
 # - The push uses `GITHUB_TOKEN`, so GitHub does not start another workflow for
 #   the fix branch and CI does not re-run on it. Push with a GitHub App token or
 #   a fine-grained PAT when that commit must be checked.
-# - Pinned to `@main` because `issue-fix` ships after `v0.4.0`; pin the release
-#   tag that contains it once published.
+# - Pinned to `v0.5.0`, the first release that ships `issue-fix`.
 # - Artifacts live in `$RUNNER_TEMP`, so `git add` cannot commit them.
 # - The job takes the union of write permissions because review and fix share a
 #   job. Split them into separate jobs if review must never hold
@@ -128,7 +127,7 @@ jobs:
 
       - name: Check usage budget
         id: gate
-        uses: Cairnstew/opencode-ci@main
+        uses: Cairnstew/opencode-ci@v0.5.0
         with:
           command: gate
           oidc: true
@@ -137,7 +136,7 @@ jobs:
       - name: Triage and fix
         id: run
         if: steps.gate.outputs.should_run == 'true'
-        uses: Cairnstew/opencode-ci@main
+        uses: Cairnstew/opencode-ci@v0.5.0
         with:
           command: run
           prompt-template: issue-fix
