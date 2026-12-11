@@ -105,6 +105,7 @@ jobs:
           CHANGED: ${{ steps.commit.outputs.changed }}
         run: |
           {
+            echo "<!-- opencode-pr-review -->"
             cat "${{ steps.review.outputs.response_file }}"
             echo
             echo "---"
@@ -114,9 +115,16 @@ jobs:
               echo "No code changes were needed. Monthly usage consumed: \`${{ steps.review.outputs.monthly_delta }}pp\`."
             fi
           } > "$RUNNER_TEMP/review-body.md"
-          gh pr comment "${{ github.event.pull_request.number }}" \
-            --edit-last --create-if-none \
-            --body-file "$RUNNER_TEMP/review-body.md"
+
+          PR="${{ github.event.pull_request.number }}"
+          COMMENT_ID="$(gh api "repos/${GITHUB_REPOSITORY}/issues/${PR}/comments" --paginate \
+            --jq '.[] | select(.body | startswith("<!-- opencode-pr-review -->")) | .id' | tail -n1)"
+          if [ -n "$COMMENT_ID" ]; then
+            gh api --method PATCH "repos/${GITHUB_REPOSITORY}/issues/comments/${COMMENT_ID}" \
+              -F body=@"$RUNNER_TEMP/review-body.md" >/dev/null
+          else
+            gh pr comment "$PR" --body-file "$RUNNER_TEMP/review-body.md"
+          fi
 
       - name: Skipped (budget)
         if: steps.gate.outputs.should_run != 'true'
