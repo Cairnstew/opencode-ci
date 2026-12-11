@@ -19,6 +19,26 @@ on:
         description: "Prompt template name"
         type: string
         default: ""
+      prompt-dir:
+        description: "Directory searched for prompt templates"
+        type: string
+        default: prompts
+      vars:
+        description: "Newline-separated template variables (key=value)"
+        type: string
+        default: ""
+      context:
+        description: "Newline-separated files to inject as repository context"
+        type: string
+        default: ""
+      diff:
+        description: "Path to a diff file to inject"
+        type: string
+        default: ""
+      max-context-bytes:
+        description: "Per-file context truncation limit"
+        type: string
+        default: ""
       model:
         description: "Explicit model"
         type: string
@@ -71,14 +91,43 @@ on:
         description: "Job timeout"
         type: number
         default: 60
+      install-opencode:
+        description: "Install the opencode CLI with npm"
+        type: boolean
+        default: true
+      opencode-version:
+        description: "opencode npm version (or latest)"
+        type: string
+        default: latest
+      setup-go:
+        description: "Run actions/setup-go before building the CLI"
+        type: boolean
+        default: true
+      go-version:
+        description: "Go toolchain version used to build the CLI"
+        type: string
+        default: "1.23"
+      extra-args:
+        description: "Extra trusted arguments appended to opencode-ci"
+        type: string
+        default: ""
+      upload-artifacts:
+        description: "Upload the artifact directory after the run"
+        type: boolean
+        default: true
+      artifact-name:
+        description: "Artifact name override"
+        type: string
+        default: ""
     secrets:
       opencode-api-key:
         required: false
 
+# This workflow only runs the action; it does not push or comment. Callers that
+# add their own publish/comment steps should use the action directly (or add a
+# separate job) with the extra permissions they need.
 permissions:
-  contents: write
-  pull-requests: write
-  checks: write
+  contents: read
   id-token: write
 
 jobs:
@@ -92,12 +141,17 @@ jobs:
           fetch-depth: 0
 
       - name: Run opencode-ci
-        uses: Cairnstew/opencode-ci@main
+        uses: Cairnstew/opencode-ci@v0.2.4
         with:
           command: ${{ inputs.command }}
           prompt: ${{ inputs.prompt }}
           prompt-file: ${{ inputs.prompt-file }}
           prompt-template: ${{ inputs.prompt-template }}
+          prompt-dir: ${{ inputs.prompt-dir }}
+          vars: ${{ inputs.vars }}
+          context: ${{ inputs.context }}
+          diff: ${{ inputs.diff }}
+          max-context-bytes: ${{ inputs.max-context-bytes }}
           model: ${{ inputs.model }}
           agent: ${{ inputs.agent }}
           config: ${{ inputs.config }}
@@ -109,3 +163,10 @@ jobs:
           oidc-client-id: ${{ inputs.oidc-client-id }}
           oidc-audience: ${{ inputs.oidc-audience }}
           opencode-api-key: ${{ secrets.opencode-api-key }}
+          install-opencode: ${{ inputs.install-opencode }}
+          opencode-version: ${{ inputs.opencode-version }}
+          setup-go: ${{ inputs.setup-go }}
+          go-version: ${{ inputs.go-version }}
+          extra-args: ${{ inputs.extra-args }}
+          upload-artifacts: ${{ inputs.upload-artifacts }}
+          artifact-name: ${{ inputs.artifact-name }}

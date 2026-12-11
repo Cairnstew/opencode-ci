@@ -80,6 +80,11 @@ To actually run an agent:
 Pin the action to a tag or commit for reproducible CI. `@main` is convenient
 while iterating.
 
+**Importing into another repository?** See
+[`docs/integration.md`](docs/integration.md) for the step-by-step setup
+(gate-only, action-direct with diffs/comments, reusable workflow, OIDC/secret
+auth, ledger caching, and troubleshooting).
+
 ### Authentication: OIDC (recommended) vs a stored key
 
 **OIDC** — `id-token: write` plus `oidc: true` lets the action exchange a

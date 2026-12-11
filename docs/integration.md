@@ -1,0 +1,502 @@
+# Using opencode-ci in another project
+
+This is the end-to-end setup for a repository that is **not** `opencode-ci`
+itself. There are three integration levels; pick the smallest one that solves
+your problem.
+
+| Level | Use when | What you add |
+|---|---|---|
+| **A. Gate only** | You already run an agent some other way and only want the budget check. | One action step. |
+| **B. Action directly** | You need a diff, custom context, a PR comment, or a commit. | The action plus ordinary workflow steps around it. |
+| **C. Reusable workflow** | You want the least YAML and no extra steps. | One `uses:` job. |
+
+> **Scope:** the gate reads the **OpenCode Go** usage endpoint
+> (`https://opencode.ai/zen/go/v1/usage`). It protects an OpenCode Go
+> subscription. If the target project uses a different provider, the model
+> chain's caps have no usage data; run with `--no-gate` and an explicit
+> `model`, or do not use the gate there.
+
+---
+
+## 1. Prerequisites
+
+- A project with a GitHub Actions workflow.
+- An OpenCode Go credential, one of:
+  - **OIDC** (recommended): a Console credential scoped to a GitHub
+    environment (for example `production`). The job must declare that
+    environment and request `id-token: write`.
+  - **API key**: a repository or environment secret, for example
+    `OPENCODE_API_KEY`.
+- For `run`, nothing else: the action builds the CLI and installs
+  `@opencode/cli` itself.
+
+---
+
+## 2. Gate only (cheapest)
+
+Add this to `.github/workflows/opencode-gate.yml`:
+
+```yaml
+name: opencode gate
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write          # OIDC; omit and use a secret instead
+
+jobs:
+  gate:
+    environment: production # must match the OIDC credential
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: Cairnstew/opencode-ci@v0.2.4
+        id: gate
+        with:
+          command: gate
+          oidc: true
+          exit-on: never   # report, do not fail; branch on should_run
+
+      - name: Skip paid work when the budget is tight
+        if: steps.gate.outputs.should_run != 'true'
+        run: echo "Skipping: ${{ steps.gate.outputs.reason }}"
+```
+
+`exit-on: never` turns the gate into a data step. The outputs are:
+
+| Output | Meaning |
+|---|---|
+| `decision` | `allow`, `warn`, or `block` |
+| `should_run` | `true` unless blocked |
+| `reason` | first warning/block reason |
+| `rolling_percent`, `weekly_percent`, `monthly_percent` | current usage |
+| `monthly_pace_cap`, `monthly_pace_elapsed` | pace guard, when active |
+| `daily_spent`, `daily_cap` | only when the ledger is enabled |
+
+If you want a blocked gate to fail the required check directly, use
+`exit-on: block` and drop the `if:` step.
+
+---
+
+## 3. Action directly (run an agent)
+
+The action is a normal composite action; put ordinary steps around it.
+
+```yaml
+name: opencode review
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: write
+  id-token: write
+
+jobs:
+  review:
+    environment: production
+    if: >-
+      github.event.pull_request.draft == false &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Gate
+        id: gate
+        uses: Cairnstew/opencode-ci@v0.2.4
+        with:
+          command: gate
+          oidc: true
+          exit-on: never
+
+      - name: Build diff
+        if: steps.gate.outputs.should_run == 'true'
+        run: git diff --no-color "origin/${{ github.base_ref }}...HEAD" > pr.diff
+
+      - name: Review
+        id: review
+        if: steps.gate.outputs.should_run == 'true'
+        uses: Cairnstew/opencode-ci@v0.2.4
+        with:
+          command: run
+          prompt-template: review      # built-in; no prompts/ needed
+          diff: pr.diff
+          model: opencode-go/deepseek-v4.1-flash
+          artifacts-dir: .opencode-ci/review
+          timeout: 30m
+          oidc: true
+
+      - name: Post comment
+        if: steps.review.outputs.response_file != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh pr comment "${{ github.event.pull_request.number }}" \
+            --body-file "${{ steps.review.outputs.response_file }}"
+```
+
+Key points:
+
+- The gate runs in its own step. If it blocks, the run step is skipped.
+- `diff:` injects a diff without sending the whole repository.
+- `response_file` is the captured assistant text (`response.md` inside
+  `run_dir`).
+- The action uploads `.opencode-ci` automatically. Set
+  `upload-artifacts: false` if the artifacts are sensitive.
+- `install-opencode: false` if the runner already has `opencode`;
+  `setup-go: false` if Go is already installed.
+
+### Full action inputs
+
+See [`action.yml`](../action.yml). The most useful ones:
+
+| Input | Default | Notes |
+|---|---|---|
+| `command` | `run` | `run`, `gate`, or `usage`. |
+| `prompt` / `prompt-file` / `prompt-template` | — | Use exactly one. |
+| `prompt-dir` | `prompts` | Local template directory. |
+| `vars` | — | Newline-separated `key=value` template variables. |
+| `context` | — | Newline-separated files to inject. |
+| `diff` | — | Path to a diff file. |
+| `max-context-bytes` | config | Per-file truncation. |
+| `model` / `agent` | chain / `build` | Explicit overrides. |
+| `config` | discovered | `.opencode-ci.json` path. |
+| `timeout` | config (`45m`) | Wall-clock limit. |
+| `exit-on` | `block` | `block`, `warn`, or `never`. |
+| `fail-on-warn` | `false` | Exit 10 on a warning. |
+| `oidc` | `false` | Exchange OIDC for a 1-hour token. |
+| `oidc-client-id` | built-in | The Console credential id. |
+| `opencode-api-key` | — | Stored-key alternative. |
+| `install-opencode` | `true` | `npm install -g @opencode/cli`. |
+| `opencode-version` | `latest` | Pin for reproducibility. |
+| `upload-artifacts` | `true` | Upload `.opencode-ci`. |
+
+---
+
+## 4. Reusable workflow (least YAML)
+
+Use this when you do **not** need extra steps (no diff generation, no comment).
+
+```yaml
+name: opencode
+
+on:
+  workflow_dispatch:
+    inputs:
+      prompt:
+        type: string
+        default: "Summarise the open TODOs in this repository."
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  opencode:
+    uses: Cairnstew/opencode-ci/.github/workflows/opencode.yml@v0.2.4
+    with:
+      command: run
+      prompt: ${{ inputs.prompt }}
+      prompt-template: ""
+      environment: production
+      timeout: 30m
+      # oidc: true is the default
+    # secrets: inherit   # only when using opencode-api-key
+```
+
+Inputs include `command`, `prompt*`, `vars`, `context`, `diff`, `model`,
+`agent`, `config`, `artifacts-dir`, `timeout`, `exit-on`, `fail-on-warn`,
+`oidc`, `oidc-client-id`, `oidc-audience`, `environment`, `runs-on`,
+`timeout-minutes`, `install-opencode`, `opencode-version`, `setup-go`,
+`go-version`, `extra-args`, `upload-artifacts`, `artifact-name`.
+
+For diff-based review, use the action directly (§3): a reusable-workflow call
+cannot add a "build diff" step before the called workflow.
+
+---
+
+## 5. Auth: OIDC vs secret
+
+### OIDC (recommended)
+
+```yaml
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  job:
+    environment: production   # must match the credential's environment
+```
+
+The Console credential is environment-scoped. The action exchanges a GitHub
+OIDC token for a one-hour OpenCode access token, masks it, and exports it as
+`OPENCODE_API_KEY`. Nothing long-lived is stored.
+
+If you create a credential with a different id, pass `oidc-client-id`. If your
+credential uses a different environment name, set `environment:` (and the
+reusable workflow's `environment` input) to it.
+
+> Runs longer than one hour outlive the token. The default run timeout is 45m;
+> for longer jobs use a stored key instead.
+
+### Stored key
+
+```bash
+# repository scope: every ref can use it (except fork PRs)
+gh secret set OPENCODE_API_KEY --repo OWNER/REPO
+
+# environment scope: only jobs with `environment: production`
+gh secret set OPENCODE_API_KEY --repo OWNER/REPO --env production
+```
+
+```yaml
+- uses: Cairnstew/opencode-ci@v0.2.4
+  with:
+    command: gate
+    oidc: false
+    opencode-api-key: ${{ secrets.OPENCODE_API_KEY }}
+```
+
+If both OIDC and a key are supplied, OIDC is tried first; a failed exchange
+falls back to the key.
+
+### Fork PRs
+
+Fork pull requests do not receive repository secrets or environment secrets, and
+OIDC is restricted the same way. Gate on `push`/tags, on same-repo PRs
+(`github.event.pull_request.head.repo.full_name == github.repository`), or use
+`pull_request_target` only with a carefully reviewed checkout.
+
+---
+
+## 6. Configure the budget policy
+
+Commit `.opencode-ci.json` at the repo root (or `.github/opencode-ci.json`).
+Everything is optional; omitted fields keep the defaults.
+
+Minimal, conservative setup:
+
+```json
+{
+  "$schema": "https://raw.githubusercontent.com/Cairnstew/opencode-ci/main/schema/opencode-ci.schema.json",
+  "gate": {
+    "onUsageError": "block",
+    "windows": {
+      "rolling": { "soft": 70, "hard": 85 },
+      "weekly": { "soft": 75, "hard": 90 },
+      "monthly": { "soft": 80, "hard": 95 }
+    },
+    "pace": { "enable": true, "window": "monthly", "floor": 5, "buffer": 10 }
+  },
+  "chains": {
+    "default": [
+      {
+        "model": "opencode-go/deepseek-v4.1-flash",
+        "maxWeeklyPercent": 80,
+        "maxMonthlyPercent": 90,
+        "pacing": { "enable": true, "mode": "budget" }
+      },
+      { "model": "opencode-go/longcat-2.5-preview-free" }
+    ]
+  },
+  "run": { "timeout": "45m", "agent": "build" },
+  "artifactsDir": ".opencode-ci"
+}
+```
+
+To make the pace cap behave like a daily limit, set `gate.pace.buffer` to the
+daily allowance in percentage points (for example `2`). Usage then cannot lead
+the pro-rata monthly budget by more than 2pp.
+
+See [`configuration.md`](configuration.md) for every field and
+[`gate.md`](gate.md) for the decision procedure.
+
+### Daily ledger (optional)
+
+`opencode-ci run` records the monthly percentage points it consumed in
+`.opencode-ci/ledger.jsonl`. `gate` can enforce a per-UTC-day cap from it:
+
+```json
+{ "gate": { "daily": { "enable": true, "soft": 3, "hard": 5 } } }
+```
+
+The ledger is ephemeral on GitHub-hosted runners unless you persist it:
+
+```yaml
+- uses: actions/cache/restore@v6
+  with:
+    path: .opencode-ci/ledger.jsonl
+    key: opencode-ledger-${{ github.ref_name }}-${{ github.run_id }}
+    restore-keys: opencode-ledger-${{ github.ref_name }}-
+
+# ... gate + run ...
+
+- uses: actions/cache/save@v6
+  if: always()
+  with:
+    path: .opencode-ci/ledger.jsonl
+    key: opencode-ledger-${{ github.ref_name }}-${{ github.run_id }}
+```
+
+Treat this as best-effort; the static caps and pace cap remain authoritative.
+
+---
+
+## 7. Prompt templates
+
+Built-in templates work without adding files: `implement`, `review`, `fix-ci`,
+`triage`, `docs`.
+
+```yaml
+with:
+  prompt-template: implement
+  vars: |
+    request=${{ inputs.request }}
+    acceptance=${{ inputs.acceptance }}
+```
+
+To customise, commit `prompts/<name>.md` in the target project and set
+`prompt-dir` (default `prompts`). The action's `prompt-template` prefers a local
+file, then the built-in. Lint them locally:
+
+```bash
+nix run github:Cairnstew/opencode-ci -- prompt lint prompts/ --strict
+```
+
+The built-ins use OpenCode's `build` and `plan` agents, which exist in every
+project. If the target repo defines its own reviewer/planner agents, pass
+`agent:` or `--agent`.
+
+---
+
+## 8. Local CLI and Nix
+
+### Run without installing
+
+```bash
+nix run github:Cairnstew/opencode-ci -- usage
+nix run github:Cairnstew/opencode-ci -- gate
+nix run github:Cairnstew/opencode-ci -- run --prompt-template review --diff pr.diff
+```
+
+### Install
+
+```bash
+go install github.com/Cairnstew/opencode-ci/cmd/opencode-ci@latest
+# or download a release archive
+# https://github.com/Cairnstew/opencode-ci/releases
+```
+
+The CLI uses the same key resolution as the action: `--key`, `--key-file`,
+`keyEnv`, then `~/.local/share/opencode/auth.json` (`opencode-go`). Local use
+needs no extra setup if you already use OpenCode Go.
+
+### Nix flake input
+
+```nix
+{
+  inputs.opencode-ci.url = "github:Cairnstew/opencode-ci";
+
+  outputs = { self, nixpkgs, opencode-ci, ... }:
+    let system = "x86_64-linux";
+    in {
+      devShells.${system}.default = nixpkgs.legacyPackages.${system}.mkShell {
+        packages = [ opencode-ci.packages.${system}.default ];
+      };
+    };
+}
+```
+
+The package is also an overlay: `opencode-ci.overlays.default`.
+
+---
+
+## 9. Budget recipes
+
+**Report but never fail:** `exit-on: never`, branch on `should_run`.
+
+**Fail the required check on a hard cap:** `exit-on: block`.
+
+**Warn only:** `exit-on: warn` (soft thresholds produce exit 10).
+
+**Tight daily allowance:** `gate.pace.buffer = 2`.
+
+**Pause unattended jobs:** run the gate first; if `should_run != 'true'`, exit 0
+before the agent step. Scheduled jobs are where budgets silently disappear.
+
+**Catch a runaway single run:** `gate.runDelta = { maxMonthlyPercent = 3,
+action = "block" }` (exit 21).
+
+---
+
+## 10. Artifacts and outputs
+
+Each run writes `.opencode-ci/runs/<UTC timestamp>/`:
+
+| File | Contents |
+|---|---|
+| `prompt.md` | Fully rendered input. |
+| `events.ndjson` | Raw `opencode run --format json` stream. |
+| `response.md` | Assistant text, best-effort. |
+| `gate.json` | Gate decision and reasons. |
+| `usage-before.json` / `usage-after.json` | Usage snapshots. |
+| `run.json` | Exit code, duration, session, tokens, cost. |
+| `summary.md` | Markdown summary. |
+
+Action outputs include `decision`, `should_run`, `exit_code`, `model`,
+`session_id`, `monthly_percent`, `monthly_delta`, `run_dir`, and
+`response_file`. Use `response_file` for PR comments; use `run_dir` for custom
+artifact steps.
+
+---
+
+## 11. Troubleshooting
+
+| Symptom | Cause / fix |
+|---|---|
+| `invalid_grant` from `/console/auth/oauth/token` | The job's `environment:` does not match the credential, `oidc-client-id` is wrong, or the GitHub identity is not linked at opencode.ai/console. The action prints the response body. |
+| `usage: no API key found` | OIDC failed and no `opencode-api-key` was set, or the secret is environment-scoped and the job lacks `environment:`. |
+| `decision: block` | A hard cap, pace cap, daily cap, or chain terminal blocked the run. Read `reason` / `gate.json`. |
+| Gate passes but the run fails with 401/403 | The key is not an OpenCode Go key, the subscription is inactive, or the model id is not in the provider catalog. |
+| `opencode: not found` | `install-opencode: false` but the runner has no `opencode`. |
+| `go: command not found` | `setup-go: false` but the runner has no Go. |
+| Scheduled jobs stop running | Check the gate summary; the monthly/weekly caps are likely exhausted. |
+| Fork PR has no credentials | Expected. Secrets/OIDC are not available to fork PRs. |
+| Token expires mid-run | OIDC tokens last one hour; keep `timeout` under 60m or use a stored key. |
+
+Exit codes: `0` allow, `10` warn (with fail-on-warn), `20` blocked, `21`
+post-run delta exceeded, `30` usage unavailable with `onUsageError: block`,
+`124` timeout.
+
+---
+
+## 12. Pin and upgrade
+
+- Pin the action to a tag (`@v0.2.4`) or a commit SHA.
+- Pin `opencode-version` if you need reproducible model-runner behavior.
+- Updating the action is a normal dependency bump; the CLI and action version
+  always match because the action builds the CLI from its own ref.
+
+---
+
+## Checklist
+
+- [ ] `.opencode-ci.json` committed with thresholds and a chain.
+- [ ] `permissions: contents: read` (+ `id-token: write` for OIDC).
+- [ ] `environment: production` when using an environment-scoped credential.
+- [ ] Gate step added; `should_run` guards the paid step.
+- [ ] Prompt source chosen (built-in or `prompts/`); lint passes.
+- [ ] Artifacts reviewed or `upload-artifacts: false`.
+- [ ] Fork-PR policy decided.
+- [ ] Action pinned to a tag/commit.
