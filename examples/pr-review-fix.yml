@@ -7,8 +7,6 @@
 # Safety notes:
 # - Same-repository, non-draft PRs only. Fork PRs get neither secrets nor a
 #   writable token.
-# - Pinned to `@main` because `pr-review-fix` ships after `v0.4.0`; pin the
-#   release tag that contains it once published.
 # - The production environment credential is restricted to main/tags, so this
 #   PR job uses a repo-scoped, low-budget key. Swap in `oidc: true` plus
 #   `environment:` only if that credential is allowed on PR refs.
@@ -48,7 +46,7 @@ jobs:
 
       - name: Check usage budget
         id: gate
-        uses: Cairnstew/opencode-ci@main
+        uses: Cairnstew/opencode-ci@v0.5.0
         with:
           command: gate
           oidc: false
@@ -64,7 +62,7 @@ jobs:
       - name: Review and fix
         id: review
         if: steps.gate.outputs.should_run == 'true'
-        uses: Cairnstew/opencode-ci@main
+        uses: Cairnstew/opencode-ci@v0.5.0
         with:
           command: run
           prompt-template: pr-review-fix
