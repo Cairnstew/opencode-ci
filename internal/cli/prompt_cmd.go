@@ -3,9 +3,9 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"text/tabwriter"
 
@@ -109,42 +109,12 @@ func (a *app) cmdPromptRender(args []string) int {
 		fmt.Fprintf(a.stderr, "opencode-ci prompt render: %v\n", err)
 		return 2
 	}
-	var ctxFiles []prompt.ContextFile
-	for _, path := range contexts {
-		data, rerr := os.ReadFile(path)
-		if rerr != nil {
-			fmt.Fprintf(a.stderr, "opencode-ci prompt render: read context %s: %v\n", path, rerr)
-			return 1
-		}
-		ctxFiles = append(ctxFiles, prompt.ContextFile{Path: path, Content: string(data)})
+	renderOpts, err := promptRenderOptions(parsedVars, contexts, *diff, *maxBytes, *noPreamble)
+	if err != nil {
+		fmt.Fprintf(a.stderr, "opencode-ci prompt render: %v\n", err)
+		return 1
 	}
-	var diffText string
-	switch *diff {
-	case "":
-	case "-":
-		data, rerr := io.ReadAll(os.Stdin)
-		if rerr != nil {
-			fmt.Fprintf(a.stderr, "opencode-ci prompt render: read stdin: %v\n", rerr)
-			return 1
-		}
-		diffText = string(data)
-	default:
-		data, rerr := os.ReadFile(*diff)
-		if rerr != nil {
-			fmt.Fprintf(a.stderr, "opencode-ci prompt render: read diff: %v\n", rerr)
-			return 1
-		}
-		diffText = string(data)
-	}
-
-	rendered, err := prompt.Render(tmpl, prompt.RenderOptions{
-		Vars:            parsedVars,
-		Context:         ctxFiles,
-		Diff:            diffText,
-		MaxContextBytes: *maxBytes,
-		NoPreamble:      *noPreamble,
-		Now:             nowUTC(),
-	})
+	rendered, err := prompt.Render(tmpl, renderOpts)
 	if err != nil {
 		fmt.Fprintf(a.stderr, "opencode-ci prompt render: %v\n", err)
 		return 1
@@ -340,7 +310,7 @@ func (a *app) cmdReport(args []string) int {
 			for t := range summary.Types {
 				types = append(types, t)
 			}
-			sortStrings(types)
+			sort.Strings(types)
 			for _, t := range types {
 				fmt.Fprintf(&b, "| %s | %d |\n", t, summary.Types[t])
 			}
@@ -364,12 +334,4 @@ func (a *app) cmdReport(args []string) int {
 		return 1
 	}
 	return 0
-}
-
-func sortStrings(s []string) {
-	for i := 1; i < len(s); i++ {
-		for j := i; j > 0 && s[j] < s[j-1]; j-- {
-			s[j], s[j-1] = s[j-1], s[j]
-		}
-	}
 }

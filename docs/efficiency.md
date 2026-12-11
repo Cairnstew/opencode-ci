@@ -85,7 +85,7 @@ It addresses the most common autonomous-agent failure modes in one place.
 Run it in CI so prompt quality is a merge gate:
 
 ```yaml
-- run: opencode-ci prompt lint prompts/ --strict
+- run: opencode-ci prompt lint --strict prompts/
 ```
 
 ## Deterministic invocation

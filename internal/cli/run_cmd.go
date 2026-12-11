@@ -3,7 +3,6 @@ package cli
 import (
 	"context"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -167,7 +166,12 @@ func (a *app) cmdRun(args []string) int {
 	if selectedModel == "" {
 		entries, chainName := cfg.ChainFor(cfg.Run.Agent)
 		if len(entries) > 0 {
-			slice, _ := chain.LoadSlice(cfg.Run.SliceFile)
+			slice, sliceErr := chain.LoadSlice(cfg.Run.SliceFile)
+			if sliceErr != nil {
+				// Budget pacing degrades to static caps without the slice;
+				// make that observable instead of silently weakening it.
+				a.log.Warn("slice snapshot unreadable; budget pacing disabled", "error", sliceErr.Error())
+			}
 			decision := chain.Resolve(before, entries, slice, nowUTC())
 			chain.AppendDecisionLog(cfg.Run.DecisionLog, chainName, decision)
 			if decision.Blocked {
@@ -366,39 +370,11 @@ func (a *app) assemblePrompt(
 	if err != nil {
 		return "", tmpl, err
 	}
-	var ctxFiles []prompt.ContextFile
-	for _, path := range contexts {
-		data, rerr := os.ReadFile(path)
-		if rerr != nil {
-			return "", tmpl, fmt.Errorf("read context %s: %w", path, rerr)
-		}
-		ctxFiles = append(ctxFiles, prompt.ContextFile{Path: path, Content: string(data)})
+	renderOpts, err := promptRenderOptions(parsedVars, contexts, diffPath, cfg.Run.MaxContextBytes, noPreamble)
+	if err != nil {
+		return "", tmpl, err
 	}
-	var diff string
-	switch diffPath {
-	case "":
-	case "-":
-		data, rerr := io.ReadAll(os.Stdin)
-		if rerr != nil {
-			return "", tmpl, fmt.Errorf("read diff from stdin: %w", rerr)
-		}
-		diff = string(data)
-	default:
-		data, rerr := os.ReadFile(diffPath)
-		if rerr != nil {
-			return "", tmpl, fmt.Errorf("read diff %s: %w", diffPath, rerr)
-		}
-		diff = string(data)
-	}
-
-	rendered, err := prompt.Render(tmpl, prompt.RenderOptions{
-		Vars:            parsedVars,
-		Context:         ctxFiles,
-		Diff:            diff,
-		MaxContextBytes: cfg.Run.MaxContextBytes,
-		NoPreamble:      noPreamble,
-		Now:             nowUTC(),
-	})
+	rendered, err := prompt.Render(tmpl, renderOpts)
 	return rendered, tmpl, err
 }
 

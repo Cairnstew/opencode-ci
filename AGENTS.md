@@ -19,7 +19,7 @@ just test                        # go test ./... -race -count=1
 just build                       # ./bin/opencode-ci
 nix build .#opencode-ci
 nix flake check --no-build
-./bin/opencode-ci prompt lint prompts/ --strict
+./bin/opencode-ci prompt lint --strict prompts/
 ```
 
 Go is not installed globally on the author's machine; use `nix shell nixpkgs#go`

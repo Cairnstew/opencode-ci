@@ -455,7 +455,7 @@ To customise, commit `prompts/<name>.md` in the target project and set
 file, then the built-in. Lint them locally:
 
 ```bash
-nix run github:Cairnstew/opencode-ci -- prompt lint prompts/ --strict
+nix run github:Cairnstew/opencode-ci -- prompt lint --strict prompts/
 ```
 
 The built-ins use OpenCode's `build` and `plan` agents, which exist in every

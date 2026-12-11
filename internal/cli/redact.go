@@ -38,6 +38,12 @@ func redactArtifacts(dir string, secrets []string, log *logx.Logger) {
 		if ierr != nil {
 			return nil
 		}
+		// Only regular files are artifacts we own. Following a symlink could
+		// rewrite a file outside the run directory, and reading a FIFO or
+		// device could block or fail in surprising ways.
+		if !info.Mode().IsRegular() {
+			return nil
+		}
 		data, rerr := os.ReadFile(path)
 		if rerr != nil {
 			return nil

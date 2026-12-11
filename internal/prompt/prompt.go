@@ -28,6 +28,7 @@ import (
 	"strings"
 	"text/template"
 	"time"
+	"unicode/utf8"
 )
 
 // Preamble is prepended to rendered prompts unless the caller opts out. It
@@ -212,10 +213,7 @@ func renderContext(files []ContextFile, maxBytes int) string {
 	b.WriteString("## Repository context\n")
 	b.WriteString("\nThe following files are provided for reference. Do not assume anything\nabout files that were not included.\n")
 	for _, f := range files {
-		content := strings.TrimRight(f.Content, "\n")
-		if maxBytes > 0 && len(content) > maxBytes {
-			content = content[:maxBytes] + "\n… [truncated]"
-		}
+		content := truncate(strings.TrimRight(f.Content, "\n"), maxBytes)
 		fmt.Fprintf(&b, "\n### %s\n\n```\n%s\n```\n", f.Path, content)
 	}
 	return strings.TrimRight(b.String(), "\n")
@@ -225,7 +223,13 @@ func truncate(s string, max int) string {
 	if max <= 0 || len(s) <= max {
 		return s
 	}
-	return s[:max] + "\n… [truncated]"
+	// Do not split a UTF-8 code point: template output is copied into a
+	// prompt that agents read as text, and invalid bytes make it unreliable.
+	cut := max
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut] + "\n… [truncated]"
 }
 
 func funcs() template.FuncMap {
@@ -250,6 +254,12 @@ func funcs() template.FuncMap {
 }
 
 func indent(n int, s string) string {
+	if n < 0 {
+		// A template can pass an arbitrary value here; strings.Repeat panics
+		// on a negative count, which would crash the whole run instead of
+		// returning a render error.
+		n = 0
+	}
 	pad := strings.Repeat(" ", n)
 	lines := strings.Split(s, "\n")
 	for i := range lines {

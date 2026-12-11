@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 func TestParseFrontmatter(t *testing.T) {
@@ -76,6 +77,35 @@ func TestRenderTruncatesContext(t *testing.T) {
 	}
 	if !strings.Contains(out, "[truncated]") {
 		t.Fatalf("expected truncation marker:\n%s", out)
+	}
+}
+
+func TestRenderIndentNegativeDoesNotPanic(t *testing.T) {
+	tmpl := Template{Name: "t", Body: "## Task\n{{indent -1 \"x\"}}\n\n## Output\nReturn.\n"}
+	out, err := Render(tmpl, RenderOptions{NoPreamble: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "\nx") {
+		t.Fatalf("expected unindented value:\n%s", out)
+	}
+}
+
+func TestRenderTruncationKeepsValidUTF8(t *testing.T) {
+	tmpl := Template{Name: "t", Body: "## Task\nDo it.\n\n## Output\nReturn.\n"}
+	out, err := Render(tmpl, RenderOptions{
+		Context:         []ContextFile{{Path: "unicode.txt", Content: strings.Repeat("é", 20)}},
+		MaxContextBytes: 15,
+		NoPreamble:      true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "[truncated]") {
+		t.Fatalf("expected truncation marker:\n%s", out)
+	}
+	if !utf8.ValidString(out) {
+		t.Fatalf("truncation split a UTF-8 code point:\n%q", out)
 	}
 }
 

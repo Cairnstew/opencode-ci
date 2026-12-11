@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -103,6 +104,38 @@ func TestPromptLintBuiltins(t *testing.T) {
 	}
 }
 
+func TestPromptLintStrictFlagsBeforePaths(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, "clean.md", `---
+description: A clean template
+---
+## Task
+Do the thing.
+
+## Constraints
+- Do not touch other files.
+
+## Output
+Return a summary.
+`)
+	code, out, stderr := runCLI(t, "prompt", "lint", "--strict", dir)
+	if code != 0 {
+		t.Fatalf("documented flag order should work: code=%d out=%s stderr=%s", code, out, stderr)
+	}
+
+	warnDir := t.TempDir()
+	writeFile(t, warnDir, "warn.md", `---
+description: Warns only
+---
+## Task
+Do the thing.
+`)
+	code, _, _ = runCLI(t, "prompt", "lint", "--strict", warnDir)
+	if code != 1 {
+		t.Fatalf("--strict should fail on a warning-only template, got %d", code)
+	}
+}
+
 func TestPromptRenderReview(t *testing.T) {
 	code, out, stderr := runCLI(t, "prompt", "render", "--template", "review", "--no-preamble")
 	if code != 0 {
@@ -135,5 +168,52 @@ func TestConfigCommand(t *testing.T) {
 	}
 	if !strings.Contains(out, `"apiUrl"`) || !strings.Contains(out, `"default"`) {
 		t.Fatalf("unexpected config output: %s", out)
+	}
+}
+
+func TestReadAllLimited(t *testing.T) {
+	data := strings.Repeat("x", 100)
+	got, err := readAllLimited(strings.NewReader(data), 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 11 {
+		t.Fatalf("want budget+1 bytes to detect truncation, got %d", len(got))
+	}
+	got, err = readAllLimited(strings.NewReader(data), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != len(data) {
+		t.Fatalf("max=0 should read the whole input, got %d", len(got))
+	}
+}
+
+func TestRunWarnsOnUnreadableSlice(t *testing.T) {
+	dir := t.TempDir()
+	usagePath := writeFile(t, dir, "usage.json", lowUsage)
+	badSlice := writeFile(t, dir, "slices.json", "not json")
+	decisionLog := filepath.Join(dir, "model-select.log")
+	configPath := writeFile(t, dir, "config.json", fmt.Sprintf(`{"run":{"sliceFile":%q,"decisionLog":%q}}`, badSlice, decisionLog))
+	script := writeFile(t, dir, "fake-opencode", "#!/bin/sh\nexit 0\n")
+	if err := os.Chmod(script, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	code, _, stderr := runCLI(t,
+		"run",
+		"--config", configPath,
+		"--usage-file", usagePath,
+		"--prompt", "x",
+		"--opencode", script,
+		"--artifacts-dir", filepath.Join(dir, "artifacts"),
+		"--no-auth", "--no-gate", "--no-ledger", "--no-github",
+		"--timeout", "5s",
+	)
+	if code != 0 {
+		t.Fatalf("run failed: code=%d stderr=%s", code, stderr)
+	}
+	if !strings.Contains(stderr, "slice snapshot unreadable") {
+		t.Fatalf("missing slice warning: %s", stderr)
 	}
 }

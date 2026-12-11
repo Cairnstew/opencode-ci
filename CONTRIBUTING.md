@@ -14,7 +14,7 @@ just fmt             # gofmt
 just vet             # go vet ./...
 just test            # go test ./... -race -count=1
 just build           # ./bin/opencode-ci
-opencode-ci prompt lint prompts/ --strict
+opencode-ci prompt lint --strict prompts/
 nix flake check --no-build
 ```
 
