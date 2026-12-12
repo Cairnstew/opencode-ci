@@ -133,7 +133,9 @@ Prefer **a diff or a named file list** over "the whole repository":
 
 Files are appended under `## Repository context`, truncated per-file with an
 explicit `… [truncated]` marker when they exceed `maxContextBytes`. The model is
-told not to assume anything about files that were not included.
+told not to assume anything about files that were not included. The assembled
+prompt is piped to `opencode run` on stdin, so `max-context-bytes` is a
+cost/quality dial rather than an OS `argv` limit.
 
 ## Model choice as a budget decision
 
