@@ -112,6 +112,11 @@ run step, so it cannot leak into artifacts or later steps.
 decision and usage snapshots are written per run. Debugging an autonomous run
 without its exact input is guesswork.
 
+**The prompt is stdin, not argv.** A single argv entry is limited by Linux
+`MAX_ARG_STRLEN` (128 KiB), which is smaller than an ordinary PR diff. Piping
+the prompt keeps large reviews working; the OS limit no longer bounds
+`maxContextBytes`.
+
 **Logs to stderr, machine output to stdout.** `--json` output and artifacts can
 be piped; human diagnostics never contaminate them. Secrets are redacted in the
 logger and masked in Actions.

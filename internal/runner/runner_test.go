@@ -23,6 +23,7 @@ func writeScript(t *testing.T, body string) string {
 func TestRunCapturesAndParses(t *testing.T) {
 	script := writeScript(t, `
 printf '%s\n' "$@" > "$ARGS_FILE"
+cat > "$STDIN_FILE"
 cat <<'EOF'
 {"type":"session","sessionID":"ses_123"}
 {"type":"text","text":"hello"}
@@ -33,6 +34,7 @@ exit 3
 `)
 	dir := t.TempDir()
 	argsFile := filepath.Join(dir, "args.txt")
+	stdinFile := filepath.Join(dir, "stdin.txt")
 	res, err := Run(context.Background(), Options{
 		Binary:       script,
 		Args:         []string{"--foo", "bar"},
@@ -44,7 +46,7 @@ exit 3
 		Auto:         true,
 		Timeout:      5 * time.Second,
 		ArtifactsDir: dir,
-		Env:          []string{"ARGS_FILE=" + argsFile},
+		Env:          []string{"ARGS_FILE=" + argsFile, "STDIN_FILE=" + stdinFile},
 		Stdout:       io.Discard,
 		Stderr:       io.Discard,
 	})
@@ -83,10 +85,17 @@ exit 3
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"run", "--format", "json", "--archived", "--auto", "--model", "opencode-go/test", "--agent", "build", "--foo", "bar", "do the thing"}
+	want := []string{"run", "--format", "json", "--archived", "--auto", "--model", "opencode-go/test", "--agent", "build", "--foo", "bar"}
 	got := strings.Split(strings.TrimRight(string(data), "\n"), "\n")
 	if strings.Join(got, "\x00") != strings.Join(want, "\x00") {
 		t.Fatalf("arg order mismatch:\n got: %q\nwant: %q", got, want)
+	}
+	stdinData, err := os.ReadFile(stdinFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(stdinData) != "do the thing" {
+		t.Fatalf("prompt not delivered on stdin: %q", stdinData)
 	}
 
 	if _, err := os.Stat(res.PromptPath); err != nil {
@@ -94,6 +103,54 @@ exit 3
 	}
 	if _, err := os.Stat(res.EventsPath); err != nil {
 		t.Fatalf("events artifact missing: %v", err)
+	}
+}
+
+func TestRunDeliversLargePromptOnStdin(t *testing.T) {
+	// Regression for "argument list too long": a 200 KiB prompt exceeds Linux
+	// MAX_ARG_STRLEN (128 KiB) when passed as a single argv entry.
+	const maxArgStrLen = 128 * 1024
+	prompt := strings.Repeat("x", 200*1024)
+
+	args := buildArgs(Options{Prompt: prompt})
+	for _, arg := range args {
+		if arg == prompt {
+			t.Fatal("prompt must not be appended to argv")
+		}
+		if len(arg) > maxArgStrLen {
+			t.Fatalf("argv entry of %d bytes exceeds MAX_ARG_STRLEN", len(arg))
+		}
+	}
+
+	script := writeScript(t, "cat > \"$STDIN_FILE\"\n")
+	dir := t.TempDir()
+	stdinFile := filepath.Join(dir, "stdin.txt")
+	res, err := Run(context.Background(), Options{
+		Binary:       script,
+		Prompt:       prompt,
+		Timeout:      5 * time.Second,
+		ArtifactsDir: dir,
+		Env:          []string{"STDIN_FILE=" + stdinFile},
+		Stdout:       io.Discard,
+		Stderr:       io.Discard,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.ExitCode != 0 {
+		t.Fatalf("want exit 0, got %d", res.ExitCode)
+	}
+	for _, arg := range res.Command {
+		if len(arg) > maxArgStrLen {
+			t.Fatalf("recorded command contains a %d-byte argv entry", len(arg))
+		}
+	}
+	data, err := os.ReadFile(stdinFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) != prompt {
+		t.Fatalf("child received %d bytes on stdin, want %d", len(data), len(prompt))
 	}
 }
 

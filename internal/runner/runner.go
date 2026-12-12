@@ -131,6 +131,13 @@ func Run(ctx context.Context, opts Options) (*Result, error) {
 	cmd := exec.CommandContext(runCtx, opts.Binary, args...)
 	cmd.Dir = opts.Dir
 	cmd.Env = append(os.Environ(), opts.Env...)
+	// Deliver the prompt on stdin instead of argv: a single argv entry is
+	// capped by Linux MAX_ARG_STRLEN (128 KiB), which fails with "argument
+	// list too long" for ordinary PR-sized diffs. `opencode run` reads stdin
+	// as the message when no message argument is supplied.
+	if opts.Prompt != "" {
+		cmd.Stdin = strings.NewReader(opts.Prompt)
+	}
 	cmd.Stdout = io.MultiWriter(eventsFile, opts.Stdout)
 	cmd.Stderr = io.MultiWriter(stderrFile, opts.Stderr)
 	configureProcessGroup(cmd)
@@ -210,9 +217,7 @@ func buildArgs(opts Options) []string {
 		args = append(args, "--agent", opts.Agent)
 	}
 	args = append(args, opts.Args...)
-	if opts.Prompt != "" {
-		args = append(args, opts.Prompt)
-	}
+	// The prompt is deliberately not an argument; Run pipes it on stdin.
 	return args
 }
 
