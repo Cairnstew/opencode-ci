@@ -1,0 +1,195 @@
+name: opencode-ci upstream
+description: >
+  Validate, file, and track owner-controlled upstream issues produced by an
+  opencode-ci issue-fix run. No model runs and no Node install: this action only
+  builds the CLI and calls `opencode-ci upstream`.
+
+inputs:
+  mode:
+    description: "file, init, status, poll, or doctor."
+    required: false
+    default: file
+  spec:
+    description: "Path to the upstream.json artifact (mode=file)."
+    required: false
+    default: ""
+  issue:
+    description: "Source issue number (default: GITHUB_EVENT_PATH)."
+    required: false
+    default: ""
+  write-mode:
+    description: "propose or file (default: config). file requires the App token."
+    required: false
+    default: ""
+  repo:
+    description: "Source repository (default: GITHUB_REPOSITORY)."
+    required: false
+    default: ""
+  token:
+    description: "GitHub App installation token for upstream repositories."
+    required: false
+    default: ""
+  github-token:
+    description: "Token for the source repository (pass secrets.GITHUB_TOKEN)."
+    required: false
+    default: ""
+  config:
+    description: "Path to .opencode-ci.json."
+    required: false
+    default: ""
+  max:
+    description: "Max upstream writes this run (0 = config default)."
+    required: false
+    default: "0"
+  label:
+    description: "Source label scanned by mode=poll."
+    required: false
+    default: "upstream:pending"
+  dry-run:
+    description: "Validate and print without writing."
+    required: false
+    default: "false"
+  json:
+    description: "Print the result as JSON."
+    required: false
+    default: "false"
+  dispatch-workflow:
+    description: "Workflow file dispatched when a link resolves (mode=poll)."
+    required: false
+    default: ""
+  dispatch-ref:
+    description: "Ref for the dispatched workflow (empty = default branch)."
+    required: false
+    default: ""
+  dispatch-mode:
+    description: "Mode input for the restarted run (review|fix)."
+    required: false
+    default: ""
+
+outputs:
+  mode:
+    description: "Effective mode."
+    value: ${{ steps.run.outputs.mode }}
+  filed:
+    description: "Issues created."
+    value: ${{ steps.run.outputs.filed }}
+  updated:
+    description: "Issues updated."
+    value: ${{ steps.run.outputs.updated }}
+  proposed:
+    description: "Links recorded as proposals (nothing filed)."
+    value: ${{ steps.run.outputs.proposed }}
+  skipped:
+    description: "Links already tracked and unchanged."
+    value: ${{ steps.run.outputs.skipped }}
+  pending:
+    description: "Links currently pending upstream."
+    value: ${{ steps.run.outputs.pending }}
+  links:
+    description: "JSON array of tracked links."
+    value: ${{ steps.run.outputs.links }}
+  resolved:
+    description: "Upstream links observed resolved (mode=poll)."
+    value: ${{ steps.run.outputs.resolved }}
+  restarted:
+    description: "Workflow dispatches attempted (mode=poll)."
+    value: ${{ steps.run.outputs.restarted }}
+  needs_human:
+    description: "Links that need a human (mode=poll)."
+    value: ${{ steps.run.outputs.needs_human }}
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Go
+      uses: actions/setup-go@v7
+      with:
+        go-version: "1.23"
+        cache: false
+
+    - name: Build opencode-ci
+      shell: bash
+      run: |
+        set -euo pipefail
+        bin="${RUNNER_TEMP}/opencode-ci"
+        # A nested composite action sees its own directory in
+        # GITHUB_ACTION_PATH; the Go module is one level up.
+        ( cd "$GITHUB_ACTION_PATH/.." && CGO_ENABLED=0 go build -trimpath \
+            -ldflags "-s -w" -o "$bin" ./cmd/opencode-ci )
+        echo "OPENCODE_CI_BIN=$bin" >> "$GITHUB_ENV"
+        "$bin" version
+
+    - name: Run upstream command
+      id: run
+      shell: bash
+      env:
+        # Source repository token (comments, labels, dispatch).
+        GH_TOKEN: ${{ inputs.github-token }}
+        # App installation token for upstream repositories. Step-scoped; never
+        # written to GITHUB_ENV or an artifact.
+        UPSTREAM_TOKEN: ${{ inputs.token }}
+        INPUT_MODE: ${{ inputs.mode }}
+        INPUT_SPEC: ${{ inputs.spec }}
+        INPUT_ISSUE: ${{ inputs.issue }}
+        INPUT_WRITE_MODE: ${{ inputs.write-mode }}
+        INPUT_REPO: ${{ inputs.repo }}
+        INPUT_CONFIG: ${{ inputs.config }}
+        INPUT_MAX: ${{ inputs.max }}
+        INPUT_DRY_RUN: ${{ inputs.dry-run }}
+        INPUT_JSON: ${{ inputs.json }}
+        INPUT_DISPATCH_WORKFLOW: ${{ inputs.dispatch-workflow }}
+        INPUT_DISPATCH_REF: ${{ inputs.dispatch-ref }}
+        INPUT_DISPATCH_MODE: ${{ inputs.dispatch-mode }}
+        INPUT_LABEL: ${{ inputs.label }}
+      run: |
+        set -euo pipefail
+        umask 077
+
+        case "$INPUT_MODE" in
+          file)
+            [ -n "$INPUT_SPEC" ] || { echo "upstream: spec is required for mode=file" >&2; exit 2; }
+            args=(upstream file --spec "$INPUT_SPEC")
+            if [ -n "$INPUT_CONFIG" ]; then args+=(--config "$INPUT_CONFIG"); fi
+            if [ -n "$INPUT_ISSUE" ]; then args+=(--issue "$INPUT_ISSUE"); fi
+            if [ -n "$INPUT_REPO" ]; then args+=(--repo "$INPUT_REPO"); fi
+            if [ -n "$INPUT_WRITE_MODE" ]; then args+=(--mode "$INPUT_WRITE_MODE"); fi
+            if [ -n "$INPUT_MAX" ] && [ "$INPUT_MAX" != "0" ]; then args+=(--max "$INPUT_MAX"); fi
+            if [ "$INPUT_DRY_RUN" = "true" ]; then args+=(--dry-run); fi
+            if [ "$INPUT_JSON" = "true" ]; then args+=(--json); fi
+            ;;
+          init)
+            args=(upstream init)
+            if [ -n "$INPUT_REPO" ]; then args+=(--repo "$INPUT_REPO"); fi
+            if [ "$INPUT_DRY_RUN" = "true" ]; then args+=(--dry-run); fi
+            ;;
+          status)
+            args=(upstream status)
+            if [ -n "$INPUT_ISSUE" ]; then args+=(--issue "$INPUT_ISSUE"); fi
+            if [ -n "$INPUT_REPO" ]; then args+=(--repo "$INPUT_REPO"); fi
+            if [ "$INPUT_JSON" = "true" ]; then args+=(--json); fi
+            ;;
+          poll)
+            args=(upstream poll)
+            if [ -n "$INPUT_REPO" ]; then args+=(--repo "$INPUT_REPO"); fi
+            if [ -n "$INPUT_LABEL" ]; then args+=(--label "$INPUT_LABEL"); fi
+            if [ -n "$INPUT_DISPATCH_WORKFLOW" ]; then args+=(--dispatch-workflow "$INPUT_DISPATCH_WORKFLOW"); fi
+            if [ -n "$INPUT_DISPATCH_REF" ]; then args+=(--dispatch-ref "$INPUT_DISPATCH_REF"); fi
+            if [ -n "$INPUT_DISPATCH_MODE" ]; then args+=(--dispatch-mode "$INPUT_DISPATCH_MODE"); fi
+            if [ -n "$INPUT_MAX" ] && [ "$INPUT_MAX" != "0" ]; then args+=(--max "$INPUT_MAX"); fi
+            if [ -n "$INPUT_CONFIG" ]; then args+=(--config "$INPUT_CONFIG"); fi
+            if [ "$INPUT_DRY_RUN" = "true" ]; then args+=(--dry-run); fi
+            if [ "$INPUT_JSON" = "true" ]; then args+=(--json); fi
+            ;;
+          doctor)
+            args=(upstream doctor)
+            if [ -n "$INPUT_REPO" ]; then args+=(--repo "$INPUT_REPO"); fi
+            if [ -n "$INPUT_CONFIG" ]; then args+=(--config "$INPUT_CONFIG"); fi
+            if [ "$INPUT_JSON" = "true" ]; then args+=(--json); fi
+            ;;
+          *)
+            echo "upstream: unknown mode '$INPUT_MODE' (want file|init|status|poll|doctor)" >&2
+            exit 2
+            ;;
+        esac
+
+        "$OPENCODE_CI_BIN" "${args[@]}"
