@@ -57,6 +57,7 @@ jobs:
           /tmp/opencode-ci version
           /tmp/opencode-ci config >/dev/null
           /tmp/opencode-ci prompt lint --strict prompts/
+          /tmp/opencode-ci upstream help >/dev/null
 
   nix:
     name: Nix
@@ -74,6 +75,9 @@ jobs:
 
       - name: Flake check
         run: nix flake check --no-build
+
+      - name: Lint example workflows
+        run: nix run nixpkgs#actionlint -- examples/*.yml
 
       - name: Build package
         run: nix build .#opencode-ci --print-out-paths

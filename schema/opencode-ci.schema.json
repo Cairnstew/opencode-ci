@@ -37,7 +37,8 @@
         "items": { "$ref": "#/$defs/chainEntry" }
       }
     },
-    "run": { "$ref": "#/$defs/run" }
+    "run": { "$ref": "#/$defs/run" },
+    "upstream": { "$ref": "#/$defs/upstream" }
   },
   "additionalProperties": false,
   "$defs": {
@@ -159,6 +160,41 @@
         "sliceFile": { "type": "string" }
       },
       "additionalProperties": false
+    },
+    "upstream": {
+      "type": "object",
+      "description": "Cross-repository issue reporting. Writes are limited to App-installed repositories matching owners/repos.",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "mode": { "enum": ["propose", "file"] },
+        "owners": { "$ref": "#/$defs/repoPatterns" },
+        "repos": { "$ref": "#/$defs/repoPatterns" },
+        "deny": { "$ref": "#/$defs/repoPatterns" },
+        "maxPerRun": { "type": "integer", "minimum": 1 },
+        "maxPerDay": { "type": "integer", "minimum": 1 },
+        "maxLinksPerIssue": { "type": "integer", "minimum": 1 },
+        "maxRestarts": { "type": "integer", "minimum": 1 },
+        "sensitive": { "enum": ["propose"] },
+        "fixUpstream": { "const": false },
+        "poll": {
+          "type": "object",
+          "properties": {
+            "workflow": { "type": "string", "minLength": 1 },
+            "ref": { "type": "string" },
+            "mode": { "enum": ["review", "fix"] },
+            "maxLinks": { "type": "integer", "minimum": 1 }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "repoPatterns": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9_.-]+(?:/(?:[A-Za-z0-9_.-]+|\\*))?$"
+      }
     }
   }
 }

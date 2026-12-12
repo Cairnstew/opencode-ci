@@ -83,7 +83,9 @@ while iterating.
 **Importing into another repository?** See
 [`docs/integration.md`](docs/integration.md) for the step-by-step setup
 (gate-only, action-direct with diffs/comments, reusable workflow, OIDC/secret
-auth, ledger caching, and troubleshooting).
+auth, ledger caching, and troubleshooting). To report and track issues in
+owner-controlled upstream repositories, start with
+[`docs/upstream.md`](docs/upstream.md).
 
 ### Authentication: OIDC (recommended) vs a stored key
 
@@ -285,6 +287,10 @@ The project treats prompts as code:
 
 - **Built-in templates**: `implement`, `review`, `pr-review-fix`, `issue-fix`,
   `fix-ci`, `triage`, `docs`, `harden`, `verify`.
+- **Upstream issue reporting**: an `issue-fix` run can file a validated report in
+  an owner-controlled repository, track it from a single comment, and restart the
+  source issue when it resolves. Owner-only writes, no webhooks. See
+  [`docs/upstream.md`](docs/upstream.md).
 - **Scaffold a new one** with `opencode-ci prompt new <name>`; it writes a
   lint-clean skeleton. See [`docs/prompts.md`](docs/prompts.md).
 - **A hardening runner**: `harden` surveys a project, hardens and modularizes

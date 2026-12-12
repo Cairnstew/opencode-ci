@@ -46,6 +46,8 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		return a.cmdReport(rest)
 	case "prompt":
 		return a.cmdPrompt(rest)
+	case "upstream":
+		return a.cmdUpstream(rest)
 	case "config":
 		return a.cmdConfig(rest)
 	case "version", "--version", "-v":
@@ -79,6 +81,7 @@ Commands:
   run       Gate, select a model, run opencode headlessly, and record artifacts
   report    Summarise a run's NDJSON event stream
   prompt    List, scaffold, render, or lint prompt templates
+  upstream  Validate, file, and track cross-repository issue reports
   config    Print the effective configuration
   version   Print version information
 

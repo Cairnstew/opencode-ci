@@ -104,3 +104,65 @@ func TestEnvOverrides(t *testing.T) {
 		t.Fatalf("key env not applied: %+v", cfg.KeyEnv)
 	}
 }
+
+func TestUpstreamDefaultsAndValidation(t *testing.T) {
+	cfg := Default()
+	if cfg.Upstream.Enabled || cfg.Upstream.Mode != "propose" {
+		t.Fatalf("upstream must default to disabled/propose: %+v", cfg.Upstream)
+	}
+	if cfg.Upstream.MaxPerRun != 3 || cfg.Upstream.MaxPerDay != 5 || cfg.Upstream.MaxLinksPerIssue != 5 || cfg.Upstream.MaxRestarts != 3 {
+		t.Fatalf("unexpected caps: %+v", cfg.Upstream)
+	}
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("default invalid: %v", err)
+	}
+
+	file := cfg
+	file.Upstream.Mode = "file"
+	if err := file.Validate(); err == nil {
+		t.Fatal("mode=file without enabled must fail")
+	}
+
+	ok := cfg
+	ok.Upstream.Enabled = true
+	ok.Upstream.Mode = "file"
+	ok.Upstream.Owners = []string{"Cairnstew"}
+	ok.Upstream.Repos = []string{"Cairnstew/*"}
+	if err := ok.Validate(); err != nil {
+		t.Fatalf("valid upstream rejected: %v", err)
+	}
+
+	bad := ok
+	bad.Upstream.Owners = []string{"bad owner"}
+	if err := bad.Validate(); err == nil {
+		t.Fatal("invalid owner pattern must fail")
+	}
+
+	fix := ok
+	fix.Upstream.FixUpstream = true
+	if err := fix.Validate(); err == nil {
+		t.Fatal("fixUpstream must be rejected until implemented")
+	}
+
+	poll := ok
+	poll.Upstream.Poll.Mode = "merge"
+	if err := poll.Validate(); err == nil {
+		t.Fatal("invalid poll mode must fail")
+	}
+}
+
+func TestLoadMergesUpstream(t *testing.T) {
+	path := writeConfig(t, `{
+	  "upstream": {"enabled": true, "mode": "propose", "owners": ["Cairnstew"], "maxPerRun": 2}
+	}`)
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.Upstream.Enabled || cfg.Upstream.MaxPerRun != 2 {
+		t.Fatalf("override lost: %+v", cfg.Upstream)
+	}
+	if cfg.Upstream.MaxLinksPerIssue != 5 || cfg.Upstream.Poll.Workflow == "" {
+		t.Fatalf("defaults lost: %+v", cfg.Upstream)
+	}
+}

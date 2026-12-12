@@ -45,6 +45,31 @@ type Run struct {
 	SliceFile       string `json:"sliceFile,omitempty"`
 }
 
+// UpstreamPoll controls the scheduled watcher.
+type UpstreamPoll struct {
+	Workflow string `json:"workflow,omitempty"`
+	Ref      string `json:"ref,omitempty"`
+	Mode     string `json:"mode,omitempty"` // review|fix
+	MaxLinks int    `json:"maxLinks,omitempty"`
+}
+
+// Upstream controls cross-repository issue reporting. Writes are limited to
+// repositories the GitHub App is installed on and that match Owners/Repos.
+type Upstream struct {
+	Enabled          bool         `json:"enabled,omitempty"`
+	Mode             string       `json:"mode,omitempty"` // propose|file
+	Owners           []string     `json:"owners,omitempty"`
+	Repos            []string     `json:"repos,omitempty"`
+	Deny             []string     `json:"deny,omitempty"`
+	MaxPerRun        int          `json:"maxPerRun,omitempty"`
+	MaxPerDay        int          `json:"maxPerDay,omitempty"`
+	MaxLinksPerIssue int          `json:"maxLinksPerIssue,omitempty"`
+	MaxRestarts      int          `json:"maxRestarts,omitempty"`
+	Sensitive        string       `json:"sensitive,omitempty"` // propose only
+	FixUpstream      bool         `json:"fixUpstream,omitempty"`
+	Poll             UpstreamPoll `json:"poll,omitempty"`
+}
+
 // Config is the full document.
 type Config struct {
 	APIURL       string                   `json:"apiUrl,omitempty"`
@@ -53,6 +78,7 @@ type Config struct {
 	Gate         gate.Policy              `json:"gate,omitempty"`
 	Chains       map[string][]chain.Entry `json:"chains,omitempty"`
 	Run          Run                      `json:"run,omitempty"`
+	Upstream     Upstream                 `json:"upstream,omitempty"`
 	ArtifactsDir string                   `json:"artifactsDir,omitempty"`
 	Source       string                   `json:"-"`
 }
@@ -104,6 +130,20 @@ func Default() Config {
 			AuthProvider:    "opencode-go",
 			DecisionLog:     ".opencode-ci/model-select.log",
 			SliceFile:       ".opencode-ci/slices.json",
+		},
+		Upstream: Upstream{
+			Enabled:          false,
+			Mode:             "propose",
+			MaxPerRun:        3,
+			MaxPerDay:        5,
+			MaxLinksPerIssue: 5,
+			MaxRestarts:      3,
+			Sensitive:        "propose",
+			Poll: UpstreamPoll{
+				Workflow: "opencode-issue.yml",
+				Mode:     "fix",
+				MaxLinks: 50,
+			},
 		},
 		ArtifactsDir: ".opencode-ci",
 	}
@@ -216,7 +256,83 @@ func (c *Config) Validate() error {
 	if c.ArtifactsDir == "" {
 		return errors.New("config: artifactsDir must not be empty")
 	}
+	if err := c.Upstream.validate(); err != nil {
+		return err
+	}
 	return nil
+}
+
+func (u Upstream) validate() error {
+	switch u.Mode {
+	case "", "propose", "file":
+	default:
+		return fmt.Errorf("config: upstream.mode must be propose|file, got %q", u.Mode)
+	}
+	if u.Mode == "file" && !u.Enabled {
+		return errors.New("config: upstream.mode=file requires upstream.enabled=true")
+	}
+	for _, p := range append(append([]string{}, u.Owners...), append(u.Repos, u.Deny...)...) {
+		if !validRepoPattern(p) {
+			return fmt.Errorf("config: upstream repo pattern %q must be owner/name or owner/*", p)
+		}
+	}
+	if u.MaxPerRun <= 0 {
+		return errors.New("config: upstream.maxPerRun must be > 0")
+	}
+	if u.MaxPerDay <= 0 {
+		return errors.New("config: upstream.maxPerDay must be > 0")
+	}
+	if u.MaxLinksPerIssue <= 0 {
+		return errors.New("config: upstream.maxLinksPerIssue must be > 0")
+	}
+	if u.MaxRestarts <= 0 {
+		return errors.New("config: upstream.maxRestarts must be > 0")
+	}
+	if u.Sensitive != "" && u.Sensitive != "propose" {
+		return fmt.Errorf("config: upstream.sensitive must be propose, got %q", u.Sensitive)
+	}
+	if u.FixUpstream {
+		return errors.New("config: upstream.fixUpstream is not implemented; keep it false")
+	}
+	if u.Poll.Workflow == "" {
+		return errors.New("config: upstream.poll.workflow must not be empty")
+	}
+	if u.Poll.Mode != "" && u.Poll.Mode != "review" && u.Poll.Mode != "fix" {
+		return fmt.Errorf("config: upstream.poll.mode must be review|fix, got %q", u.Poll.Mode)
+	}
+	if u.Poll.MaxLinks <= 0 {
+		return errors.New("config: upstream.poll.maxLinks must be > 0")
+	}
+	return nil
+}
+
+// validRepoPattern accepts owner, owner/name, and owner/* (GitHub names are
+// case-insensitive; matching normalizes case).
+func validRepoPattern(p string) bool {
+	p = strings.TrimSpace(p)
+	owner, name, ok := strings.Cut(p, "/")
+	if !ok {
+		owner, name = p, ""
+	}
+	if owner == "" || (ok && name == "") {
+		return false
+	}
+	if strings.Contains(owner, "*") || strings.Contains(owner, "/") {
+		return false
+	}
+	if name != "*" && strings.Contains(name, "*") {
+		return false
+	}
+	for _, r := range owner + "/" + name {
+		if r == '/' || r == '*' {
+			continue
+		}
+		allowed := r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_' || r == '.'
+		if !allowed {
+			return false
+		}
+	}
+	return true
 }
 
 // Timeout returns the parsed run timeout.
