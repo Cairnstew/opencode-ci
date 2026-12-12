@@ -293,3 +293,27 @@ func TestBuiltinRunnerTemplates(t *testing.T) {
 		})
 	}
 }
+
+func TestIssueFixRendersUpstreamRestart(t *testing.T) {
+	tmpl, err := LoadFile("builtin/issue-fix.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := Render(tmpl, RenderOptions{
+		Vars:       map[string]string{"upstream_status": "resolved:Cairnstew/opencode-ci#19"},
+		NoPreamble: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "## Upstream restart") || !strings.Contains(out, "resolved:Cairnstew/opencode-ci#19") {
+		t.Fatalf("restart context missing:\n%s", out)
+	}
+	plain, err := Render(tmpl, RenderOptions{NoPreamble: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(plain, "## Upstream restart") {
+		t.Fatal("restart section must be omitted without upstream_status")
+	}
+}

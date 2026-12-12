@@ -150,6 +150,12 @@ Upstream state transitions:
 | deleted / issues disabled / archived | `unavailable` | `upstream:needs-human` |
 | reopened after resolved | `pending` | watch again; counts against the restart cap |
 
+The restarted run receives `upstream_status` (for example
+`resolved:Cairnstew/opencode-ci#16`) and the tracking comment as
+`upstream.md` context. The `issue-fix` prompt uses that to remove a local
+workaround or pin, rerun the checks, and decide whether the source issue is
+finished.
+
 ## Security
 
 - The model output is untrusted: field rules, size caps, credential-pattern

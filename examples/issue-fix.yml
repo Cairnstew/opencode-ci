@@ -133,7 +133,7 @@ jobs:
           set -euo pipefail
           json="$RUNNER_TEMP/issue.json"
           gh issue view "$ISSUE_NUMBER" \
-            --json number,title,body,url,author,labels,createdAt > "$json"
+            --json number,title,body,url,author,labels,createdAt,comments > "$json"
           jq -r '
             "# Issue #\(.number): \(.title)\n\n" +
             "URL: \(.url)\n" +
@@ -143,6 +143,12 @@ jobs:
             "---\n\n" +
             "\(.body // "(no body)")"
           ' "$json" > "$RUNNER_TEMP/issue.md"
+          # The tracking comment is the only place the upstream state lives;
+          # include it so a restarted run can act on the outcome.
+          jq -r '
+            ([.comments[] | select(.body | startswith("<!-- opencode-upstream-links -->"))] | last | .body)
+            // "No upstream links recorded for this issue."
+          ' "$json" > "$RUNNER_TEMP/upstream.md"
           printf 'title=%s\n' "$(jq -r '.title | gsub("\n"; " ")' "$json")" >> "$GITHUB_OUTPUT"
           wc -c "$RUNNER_TEMP/issue.md"
 
@@ -183,7 +189,9 @@ jobs:
             upstream_status=${{ inputs.upstream }}
           # A multi-line issue body cannot travel through the newline-separated
           # `vars` input, so it is injected as a context file instead.
-          context: ${{ runner.temp }}/issue.md
+          context: |
+            ${{ runner.temp }}/issue.md
+            ${{ runner.temp }}/upstream.md
           artifacts-dir: ${{ runner.temp }}/opencode-ci-run
           # The daily ledger defaults to `.opencode-ci/ledger.jsonl` in the
           # workspace. This repository gitignores it, but a consuming repo may
