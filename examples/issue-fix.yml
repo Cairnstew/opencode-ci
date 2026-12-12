@@ -228,7 +228,7 @@ jobs:
       - name: Publish upstream findings
         id: upstream
         if: steps.run.outputs.exit_code == '0'
-        uses: Cairnstew/opencode-ci/upstream@v0.6.0
+        uses: Cairnstew/opencode-ci/upstream@v0.6.1
         # A filing failure must not discard a local fix; the annotation and the
         # source tracking comment still record what happened.
         continue-on-error: true

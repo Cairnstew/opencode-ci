@@ -44,7 +44,7 @@ jobs:
           repositories: ${{ vars.OPENCODE_UPSTREAM_REPOS }}
 
       - name: Poll upstream issues
-        uses: Cairnstew/opencode-ci/upstream@v0.6.0
+        uses: Cairnstew/opencode-ci/upstream@v0.6.1
         with:
           mode: poll
           github-token: ${{ secrets.GITHUB_TOKEN }}
