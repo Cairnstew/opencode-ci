@@ -164,6 +164,10 @@ directory and exposes its path as the `response_file` output:
 `issue-fix` does this triage-then-implement loop in one run; see
 [`examples/issue-fix.yml`](../examples/issue-fix.yml).
 
+`issue-fix` can also report a defect whose root cause is in another repository:
+it writes `upstream.json`, and `opencode-ci upstream file` validates and files it
+in an owner-controlled repository. See [`upstream.md`](upstream.md).
+
 `harden` → `verify` is the built-in example; see [`harden.md`](harden.md).
 
 ## Adding an action or workflow

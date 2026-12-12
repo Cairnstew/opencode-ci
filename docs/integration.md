@@ -228,6 +228,27 @@ The issue body is passed with `context`, not `vars`: the `vars` input is
 newline-separated, so a multi-line value would be split into invalid
 `--var` arguments.
 
+### Report and track upstream issues
+
+`issue-fix` can report a defect whose root cause lives in another repository.
+The model writes `upstream.json`; deterministic Go code validates it and files
+an issue only in repositories covered by the GitHub App and the
+`upstream.owners`/`repos` allowlist. Everything else is recorded as a proposal
+on the source issue.
+
+- Setup and the fresh-project checklist: [`upstream.md`](upstream.md).
+- Filing and linking: `examples/issue-fix.yml` (the "Publish upstream findings"
+  step, pinned to `Cairnstew/opencode-ci/upstream@vX`).
+- Watching and restarting: `examples/upstream-watch.yml` (a `schedule` poll, no
+  webhook), plus `examples/upstream-setup.yml` for labels and diagnostics.
+- Commands: `opencode-ci upstream file|poll|status|init|doctor`.
+
+Cross-repository writes require `Issues: Read and write` on the App installation
+and two values in the consumer repository: `OPENCODE_CI_APP_PRIVATE_KEY` (secret)
+and `OPENCODE_CI_APP_ID` (variable). The App token is step-scoped; it is never
+written to `GITHUB_ENV`. The source issue keeps one tracking comment and one
+`upstream:*` label; there is no committed ledger.
+
 ### Full action inputs
 
 See [`action.yml`](../action.yml). The most useful ones:

@@ -134,6 +134,36 @@ Validation rules:
 | `decisionLog` | string | `.opencode-ci/model-select.log` | JSONL chain decision log. |
 | `sliceFile` | string | `.opencode-ci/slices.json` | Budget-pacing slice snapshot. |
 
+### `upstream`
+
+Cross-repository issue reporting. Writes are limited to repositories covered by
+the App installation and matching `owners`/`repos`; everything else is recorded
+as a proposal on the source issue.
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `enabled` | bool | `false` | Enables the feature. `mode=file` requires it. |
+| `mode` | `propose`\|`file` | `propose` | `propose` only comments on the source issue; `file` creates/updates upstream issues. |
+| `owners` | array | `[]` | Bare owner (`Cairnstew`) or owner patterns (`Cairnstew/*`). If empty, the CLI defaults to the source repository owner. |
+| `repos` | array | `[]` | Extra exact repositories (`owner/name`). |
+| `deny` | array | `[]` | Always wins over `owners`/`repos`. |
+| `maxPerRun` | int | `3` | Maximum issue creates/updates per filing pass. |
+| `maxPerDay` | int | `5` | Maximum new filings per UTC day, counted from tracking comments. |
+| `maxLinksPerIssue` | int | `5` | Model entries accepted from one run. |
+| `maxRestarts` | int | `3` | Restart dispatches allowed for one source issue. |
+| `sensitive` | `propose` | `propose` | Vulnerability/credential findings are never filed automatically. |
+| `fixUpstream` | bool | `false` | Reserved; `true` is rejected until upstream fix PRs exist. |
+| `poll.workflow` | string | `opencode-issue.yml` | Workflow dispatched when an upstream issue resolves. |
+| `poll.ref` | string | `""` | Ref for the dispatch (empty = default branch). |
+| `poll.mode` | `review`\|`fix` | `fix` | Mode passed to the restarted run. |
+| `poll.maxLinks` | int | `50` | Links checked per watcher run. |
+
+Labels on the source repository: `upstream:pending`, `upstream:resolved`,
+`upstream:wontfix`, `upstream:needs-human`, `upstream:proposal`. Create them with
+`opencode-ci upstream init`.
+
+See [`docs/upstream.md`](upstream.md) for setup and operation.
+
 ## Example
 
 See [`examples/opencode-ci.json`](../examples/opencode-ci.json). A minimal
