@@ -58,7 +58,18 @@ In `fix` mode, act only on `actionable`:
 
 ## Upstream findings
 
-The root cause sometimes lives outside this repository (a dependency, tool, or
+{{if .upstream_status}}## Upstream restart
+
+This run was restarted because an upstream issue changed state:
+`{{.upstream_status}}`.
+
+The source issue's tracking comment (links and states) is included as
+`upstream.md` under `## Repository context`. Re-check the local workaround, pin,
+or workaround test: if the upstream fix is available, remove it and rerun the
+project's checks. If the source issue is now finished, say so. Do not re-file the
+same upstream report; `upstream.json` should list only genuinely new defects.
+
+{{end}}The root cause sometimes lives outside this repository (a dependency, tool, or
 service). Do not patch around it silently, and never file or comment on another
 repository yourself.
 
