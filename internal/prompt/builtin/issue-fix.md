@@ -56,6 +56,29 @@ In `fix` mode, act only on `actionable`:
 - Stop and report when the fix needs a product or interface decision, or when it
   would spread beyond the code that owns the behaviour.
 
+## Upstream findings
+
+The root cause sometimes lives outside this repository (a dependency, tool, or
+service). Do not patch around it silently, and never file or comment on another
+repository yourself.
+
+- Write one entry per distinct upstream defect to
+  `{{default "upstream.json in the run artifact directory" .upstream_spec}}`
+  using this shape:
+
+```json
+{"version":1,"links":[{"key":"stable-kebab-key","repo":"owner/name","kind":"bug","severity":"major","title":"short title","summary":"what breaks and for whom","evidence":["path/to/file.py:123","command: the failing command"],"suggested_fix":"optional bounded change","sensitive":false}]}
+```
+
+- Only propose repositories matching `{{default "the configured upstream allowlist" .upstream_allow}}`.
+  Anything else is a local workaround plus a note in `## Follow-ups`.
+- Mark `sensitive: true` for vulnerabilities or credential exposure. Those are
+  never filed automatically.
+- Then continue as far as possible locally: land a workaround, pin, or
+  regression test, and say in `## Follow-ups` exactly what remains blocked on
+  the upstream fix. Do not invent a fix that depends on unpublished upstream
+  behaviour.
+
 ## Constraints
 
 - Do not comment on, label, close, or reopen the issue; the workflow publishes.

@@ -1,0 +1,206 @@
+package upstream
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"sort"
+	"strings"
+
+	"github.com/Cairnstew/opencode-ci/internal/github"
+)
+
+// Comment and issue markers. They are HTML comments so they are invisible in
+// rendered Markdown; the CLI treats them as the source of truth.
+const (
+	MarkerLinks    = "<!-- opencode-upstream-links -->"
+	markerUpstream = "<!-- opencode-ci:upstream"
+)
+
+// Link states.
+const (
+	StateProposed    = "proposed"
+	StatePending     = "pending"
+	StateResolved    = "resolved"
+	StateWontfix     = "wontfix"
+	StateTransferred = "transferred"
+	StateUnavailable = "unavailable"
+	StateNeedsHuman  = "needs-human"
+)
+
+// TrackedLink is one persisted link/proposal.
+type TrackedLink struct {
+	Repo        string `json:"repo"`
+	Number      int    `json:"number,omitempty"`
+	Key         string `json:"key"`
+	Fingerprint string `json:"fp,omitempty"`
+	State       string `json:"state"`
+	URL         string `json:"url,omitempty"`
+	Reason      string `json:"reason,omitempty"`
+	Checked     string `json:"checked,omitempty"`
+	// Proposal payload, kept so the tracking comment can be re-rendered after
+	// the run artifacts are gone.
+	Title    string   `json:"title,omitempty"`
+	Kind     string   `json:"kind,omitempty"`
+	Severity string   `json:"severity,omitempty"`
+	Summary  string   `json:"summary,omitempty"`
+	Evidence []string `json:"evidence,omitempty"`
+	FiledAt  string   `json:"filedAt,omitempty"`
+}
+
+// Tracking is the machine-readable state stored in the source issue comment.
+type Tracking struct {
+	Version     int           `json:"v"`
+	Attempts    int           `json:"attempts"`
+	MaxRestarts int           `json:"maxRestarts,omitempty"`
+	Links       []TrackedLink `json:"links"`
+}
+
+// ParseTracking finds the tracking comment and its JSON block. A comment marked
+// with MarkerLinks but without a parseable block is an error: guessing would
+// risk duplicate filings.
+func ParseTracking(comments []github.Comment) (Tracking, *github.Comment, error) {
+	// Prefer the newest tracking comment: an older one may be stale if a human
+	// copied it while debugging.
+	for i := len(comments) - 1; i >= 0; i-- {
+		c := comments[i]
+		if !strings.Contains(c.Body, MarkerLinks) {
+			continue
+		}
+		body := c.Body[strings.Index(c.Body, MarkerLinks)+len(MarkerLinks):]
+		body = strings.TrimSpace(body)
+		start := strings.Index(body, "```json")
+		if start < 0 {
+			return Tracking{}, &c, errors.New("upstream: tracking comment has no json block")
+		}
+		body = body[start+len("```json"):]
+		end := strings.Index(body, "```")
+		if end < 0 {
+			return Tracking{}, &c, errors.New("upstream: tracking comment has an unterminated json block")
+		}
+		var t Tracking
+		if err := json.Unmarshal([]byte(strings.TrimSpace(body[:end])), &t); err != nil {
+			return Tracking{}, &c, fmt.Errorf("upstream: parse tracking comment: %w", err)
+		}
+		if t.Version != 1 {
+			return Tracking{}, &c, fmt.Errorf("upstream: tracking comment version %d is not supported", t.Version)
+		}
+		sort.Slice(t.Links, func(a, b int) bool {
+			if t.Links[a].Repo != t.Links[b].Repo {
+				return t.Links[a].Repo < t.Links[b].Repo
+			}
+			return t.Links[a].Key < t.Links[b].Key
+		})
+		return t, &c, nil
+	}
+	return Tracking{Version: 1}, nil, nil
+}
+
+// Repository returns repo#number (or just repo for proposals).
+func (l TrackedLink) Repository() string {
+	if l.Number > 0 {
+		return fmt.Sprintf("%s#%d", l.Repo, l.Number)
+	}
+	return l.Repo
+}
+
+// FindTracked returns the tracked link for repo+key.
+func (t Tracking) FindTracked(repo, key string) (int, bool) {
+	for i, l := range t.Links {
+		if strings.EqualFold(l.Repo, repo) && l.Key == key {
+			return i, true
+		}
+	}
+	return 0, false
+}
+
+// RenderTracking renders the single source-issue comment: a human summary plus
+// the machine block the poller reads.
+func RenderTracking(t Tracking, source Source, baseURL string) string {
+	if t.Version == 0 {
+		t.Version = 1
+	}
+	links := append([]TrackedLink(nil), t.Links...)
+	sort.Slice(links, func(i, j int) bool {
+		if links[i].Repo != links[j].Repo {
+			return links[i].Repo < links[j].Repo
+		}
+		return links[i].Key < links[j].Key
+	})
+
+	var b strings.Builder
+	b.WriteString(MarkerLinks)
+	b.WriteString("\n### Upstream links\n\n")
+	if len(links) == 0 {
+		b.WriteString("_None._\n")
+	} else {
+		b.WriteString("| Repository | Issue | Key | State |\n|---|---|---|---|\n")
+		for _, l := range links {
+			issue := "—"
+			if l.Number > 0 {
+				issue = fmt.Sprintf("#%d", l.Number)
+				if l.URL != "" {
+					issue = fmt.Sprintf("[#%d](%s)", l.Number, l.URL)
+				}
+			}
+			fmt.Fprintf(&b, "| `%s` | %s | `%s` | `%s` |\n", l.Repo, issue, l.Key, l.State)
+		}
+	}
+
+	var proposals []TrackedLink
+	for _, l := range links {
+		if l.State == StateProposed {
+			proposals = append(proposals, l)
+		}
+	}
+	if len(proposals) > 0 {
+		b.WriteString("\n<details><summary>Proposed upstream issues (not filed)</summary>\n\n")
+		for _, l := range proposals {
+			fmt.Fprintf(&b, "#### `%s` — %s\n\n", l.Repo, safeText(l.Title))
+			if l.Severity != "" || l.Kind != "" {
+				fmt.Fprintf(&b, "`%s` / `%s`\n\n", l.Kind, l.Severity)
+			}
+			if l.Summary != "" {
+				fmt.Fprintf(&b, "%s\n\n", safeText(l.Summary))
+			}
+			if len(l.Evidence) > 0 {
+				b.WriteString("Evidence:\n")
+				for _, e := range l.Evidence {
+					fmt.Fprintf(&b, "- `%s`\n", strings.ReplaceAll(e, "`", "'"))
+				}
+				b.WriteString("\n")
+			}
+		}
+		b.WriteString("</details>\n")
+	}
+
+	b.WriteString("\n```json\n")
+	data, _ := json.MarshalIndent(t, "", "  ")
+	b.Write(data)
+	b.WriteString("\n```\n")
+
+	if baseURL != "" {
+		fmt.Fprintf(&b, "\n_Managed by [opencode-ci](%s); this comment is updated in place._\n", baseURL)
+	}
+	return b.String()
+}
+
+// safeText neutralizes HTML and @mentions in model-authored text.
+func safeText(s string) string {
+	s = strings.NewReplacer(
+		"<", "&lt;",
+		">", "&gt;",
+		"@", "@\u200b",
+	).Replace(s)
+	return s
+}
+
+// UpstreamMarker renders the hidden marker placed at the top of a filed issue.
+func UpstreamMarker(l Link, source Source) string {
+	return fmt.Sprintf("%s v=1 key=%s fp=%s source=%s -->", markerUpstream, l.Key, l.Fingerprint(), source)
+}
+
+// HasUpstreamMarker reports whether body already carries this link's marker.
+func HasUpstreamMarker(body, key string) bool {
+	return strings.Contains(body, "opencode-ci:upstream") && strings.Contains(body, "key="+key+" ")
+}

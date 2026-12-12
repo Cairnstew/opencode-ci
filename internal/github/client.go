@@ -1,0 +1,518 @@
+package github
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Client is a minimal GitHub REST client (stdlib only). It exists so the
+// upstream issue pipeline never depends on a shelled-out `gh` for writes.
+type Client struct {
+	BaseURL string
+	Token   string
+	HTTP    *http.Client
+	// Sleep is replaceable in tests.
+	Sleep func(time.Duration)
+}
+
+// Label is an issue label.
+type Label struct {
+	Name string `json:"name"`
+}
+
+// Issue is the subset of an issue the pipeline uses.
+type Issue struct {
+	Number        int     `json:"number"`
+	Title         string  `json:"title"`
+	Body          string  `json:"body"`
+	State         string  `json:"state"`
+	StateReason   string  `json:"state_reason"`
+	HTMLURL       string  `json:"html_url"`
+	Labels        []Label `json:"labels"`
+	RepositoryURL string  `json:"repository_url"`
+}
+
+// Comment is an issue comment.
+type Comment struct {
+	ID      int64  `json:"id"`
+	Body    string `json:"body"`
+	HTMLURL string `json:"html_url"`
+}
+
+// IssueRequest is the writable issue shape.
+type IssueRequest struct {
+	Title  string   `json:"title"`
+	Body   string   `json:"body"`
+	Labels []string `json:"labels,omitempty"`
+}
+
+// RepoRef identifies a repository.
+type RepoRef struct {
+	Owner string
+	Name  string
+}
+
+func (r RepoRef) String() string { return r.Owner + "/" + r.Name }
+
+// APIError is a non-2xx response. It never carries the token.
+type APIError struct {
+	Status    int
+	Method    string
+	Path      string
+	Message   string
+	RateReset string
+}
+
+func (e *APIError) Error() string {
+	msg := fmt.Sprintf("github: %s %s: HTTP %d", e.Method, e.Path, e.Status)
+	if e.Message != "" {
+		msg += ": " + e.Message
+	}
+	if e.RateReset != "" {
+		msg += " (rate limit resets at " + e.RateReset + ")"
+	}
+	return msg
+}
+
+// IsStatus reports whether err is an APIError with the given status.
+func IsStatus(err error, status int) bool {
+	var api *APIError
+	return errors.As(err, &api) && api.Status == status
+}
+
+// NewClient builds a client from the environment token.
+func NewClient(token string) *Client {
+	base := strings.TrimSpace(os.Getenv("OPENCODE_CI_GITHUB_API"))
+	if base == "" {
+		base = "https://api.github.com"
+	}
+	return NewClientURL(base, token)
+}
+
+// NewClientURL builds a client against an explicit base URL.
+func NewClientURL(base, token string) *Client {
+	return &Client{
+		BaseURL: strings.TrimRight(base, "/"),
+		Token:   token,
+		Sleep:   time.Sleep,
+		HTTP: &http.Client{
+			Timeout: 20 * time.Second,
+			// Transfers are detected from the 301 Location, so redirects must
+			// not be followed silently.
+			CheckRedirect: func(*http.Request, []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
+		},
+	}
+}
+
+func (c *Client) send(ctx context.Context, method, path string, payload any, etag string) (*http.Response, error) {
+	var body []byte
+	if payload != nil {
+		var err error
+		body, err = json.Marshal(payload)
+		if err != nil {
+			return nil, fmt.Errorf("github: encode request: %w", err)
+		}
+	}
+	for attempt := 0; attempt < 3; attempt++ {
+		var reader io.Reader
+		if body != nil {
+			reader = bytes.NewReader(body)
+		}
+		req, err := http.NewRequestWithContext(ctx, method, c.BaseURL+path, reader)
+		if err != nil {
+			return nil, fmt.Errorf("github: build request: %w", err)
+		}
+		req.Header.Set("Accept", "application/vnd.github+json")
+		req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
+		req.Header.Set("User-Agent", "opencode-ci")
+		if c.Token != "" {
+			req.Header.Set("Authorization", "Bearer "+c.Token)
+		}
+		if body != nil {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		if etag != "" {
+			req.Header.Set("If-None-Match", etag)
+		}
+
+		resp, err := c.HTTP.Do(req)
+		if err != nil {
+			return nil, fmt.Errorf("github: %s %s: %w", method, path, err)
+		}
+		if resp.StatusCode != http.StatusTooManyRequests && resp.StatusCode < 500 {
+			return resp, nil
+		}
+		// Rate limit or transient server error: drain, back off, retry.
+		wait := retryAfter(resp)
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+		resp.Body.Close()
+		if attempt == 2 {
+			return nil, &APIError{Status: resp.StatusCode, Method: method, Path: path, Message: "retries exhausted", RateReset: resp.Header.Get("x-ratelimit-reset")}
+		}
+		if c.Sleep != nil {
+			c.Sleep(wait)
+		}
+	}
+	return nil, errors.New("github: unreachable")
+}
+
+func retryAfter(resp *http.Response) time.Duration {
+	if v := strings.TrimSpace(resp.Header.Get("Retry-After")); v != "" {
+		if secs, err := strconv.Atoi(v); err == nil && secs >= 0 && secs <= 60 {
+			return time.Duration(secs) * time.Second
+		}
+	}
+	return time.Second
+}
+
+func decode(resp *http.Response, out any) error {
+	defer resp.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return fmt.Errorf("github: read response: %w", err)
+	}
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		msg := strings.TrimSpace(string(data))
+		if len(msg) > 300 {
+			msg = msg[:300]
+		}
+		return &APIError{
+			Status:    resp.StatusCode,
+			Method:    resp.Request.Method,
+			Path:      resp.Request.URL.Path,
+			Message:   msg,
+			RateReset: resp.Header.Get("x-ratelimit-reset"),
+		}
+	}
+	if out != nil && len(data) > 0 {
+		if err := json.Unmarshal(data, out); err != nil {
+			return fmt.Errorf("github: decode response: %w", err)
+		}
+	}
+	return nil
+}
+
+func repoPath(repo string) string {
+	owner, name, ok := strings.Cut(repo, "/")
+	if !ok {
+		return "/repos/" + url.PathEscape(repo)
+	}
+	return "/repos/" + url.PathEscape(owner) + "/" + url.PathEscape(name)
+}
+
+// Transfer describes a transferred issue (HTTP 301).
+type Transfer struct {
+	Repo   RepoRef
+	Number int
+}
+
+// GetIssue returns one issue. A 304 yields (nil, etag, nil, nil). A 301 from a
+// transferred issue yields the destination in Transfer.
+func (c *Client) GetIssue(ctx context.Context, repo string, number int, etag string) (*Issue, string, *Transfer, error) {
+	path := fmt.Sprintf("%s/issues/%d", repoPath(repo), number)
+	resp, err := c.send(ctx, http.MethodGet, path, nil, etag)
+	if err != nil {
+		return nil, "", nil, err
+	}
+	switch resp.StatusCode {
+	case http.StatusNotModified:
+		resp.Body.Close()
+		return nil, etag, nil, nil
+	case http.StatusMovedPermanently, http.StatusFound, http.StatusTemporaryRedirect, http.StatusPermanentRedirect:
+		loc := resp.Header.Get("Location")
+		resp.Body.Close()
+		ref, num, ok := parseIssueLocation(loc)
+		if !ok {
+			return nil, "", nil, &APIError{Status: resp.StatusCode, Method: http.MethodGet, Path: path, Message: "issue transferred to an unparseable location"}
+		}
+		return nil, "", &Transfer{Repo: ref, Number: num}, nil
+	}
+	var issue Issue
+	if err := decode(resp, &issue); err != nil {
+		return nil, "", nil, err
+	}
+	return &issue, resp.Header.Get("ETag"), nil, nil
+}
+
+func parseIssueLocation(loc string) (RepoRef, int, bool) {
+	u, err := url.Parse(loc)
+	if err != nil {
+		return RepoRef{}, 0, false
+	}
+	parts := strings.Split(strings.Trim(u.Path, "/"), "/")
+	// repos/{owner}/{repo}/issues/{number}
+	if len(parts) != 5 || parts[0] != "repos" || parts[3] != "issues" {
+		return RepoRef{}, 0, false
+	}
+	n, err := strconv.Atoi(parts[4])
+	if err != nil {
+		return RepoRef{}, 0, false
+	}
+	return RepoRef{Owner: parts[1], Name: parts[2]}, n, true
+}
+
+// CreateIssue opens an issue.
+func (c *Client) CreateIssue(ctx context.Context, repo string, req IssueRequest) (*Issue, error) {
+	resp, err := c.send(ctx, http.MethodPost, repoPath(repo)+"/issues", req, "")
+	if err != nil {
+		return nil, err
+	}
+	var issue Issue
+	if err := decode(resp, &issue); err != nil {
+		return nil, err
+	}
+	return &issue, nil
+}
+
+// UpdateIssue edits an issue.
+func (c *Client) UpdateIssue(ctx context.Context, repo string, number int, req IssueRequest) (*Issue, error) {
+	resp, err := c.send(ctx, http.MethodPatch, fmt.Sprintf("%s/issues/%d", repoPath(repo), number), req, "")
+	if err != nil {
+		return nil, err
+	}
+	var issue Issue
+	if err := decode(resp, &issue); err != nil {
+		return nil, err
+	}
+	return &issue, nil
+}
+
+// ListOpenIssues returns open issues, optionally filtered by label, capped at
+// max. It is used for marker-based dedupe because HTML comments are not
+// reliably searchable.
+func (c *Client) ListOpenIssues(ctx context.Context, repo, label string, max int) ([]Issue, error) {
+	if max <= 0 {
+		max = 100
+	}
+	var out []Issue
+	for page := 1; len(out) < max && page <= 5; page++ {
+		values := url.Values{}
+		values.Set("state", "open")
+		values.Set("per_page", "100")
+		values.Set("sort", "created")
+		values.Set("direction", "desc")
+		values.Set("page", strconv.Itoa(page))
+		if label != "" {
+			values.Set("labels", label)
+		}
+		resp, err := c.send(ctx, http.MethodGet, repoPath(repo)+"/issues?"+values.Encode(), nil, "")
+		if err != nil {
+			return nil, err
+		}
+		var pageIssues []Issue
+		if err := decode(resp, &pageIssues); err != nil {
+			return nil, err
+		}
+		for _, issue := range pageIssues {
+			// The issues endpoint also returns pull requests.
+			if issue.Number == 0 || strings.Contains(issue.RepositoryURL, "/pulls/") {
+				continue
+			}
+			out = append(out, issue)
+			if len(out) >= max {
+				break
+			}
+		}
+		if len(pageIssues) < 100 {
+			break
+		}
+	}
+	return out, nil
+}
+
+// ListComments returns issue comments up to max.
+func (c *Client) ListComments(ctx context.Context, repo string, number, max int) ([]Comment, error) {
+	if max <= 0 {
+		max = 100
+	}
+	var out []Comment
+	for page := 1; len(out) < max && page <= 3; page++ {
+		path := fmt.Sprintf("%s/issues/%d/comments?per_page=100&page=%d", repoPath(repo), number, page)
+		resp, err := c.send(ctx, http.MethodGet, path, nil, "")
+		if err != nil {
+			return nil, err
+		}
+		var batch []Comment
+		if err := decode(resp, &batch); err != nil {
+			return nil, err
+		}
+		out = append(out, batch...)
+		if len(batch) < 100 {
+			break
+		}
+	}
+	if len(out) > max {
+		out = out[:max]
+	}
+	return out, nil
+}
+
+// CreateComment posts a comment.
+func (c *Client) CreateComment(ctx context.Context, repo string, number int, body string) (*Comment, error) {
+	resp, err := c.send(ctx, http.MethodPost, fmt.Sprintf("%s/issues/%d/comments", repoPath(repo), number), map[string]string{"body": body}, "")
+	if err != nil {
+		return nil, err
+	}
+	var comment Comment
+	if err := decode(resp, &comment); err != nil {
+		return nil, err
+	}
+	return &comment, nil
+}
+
+// UpdateComment edits a comment by id.
+func (c *Client) UpdateComment(ctx context.Context, repo string, id int64, body string) (*Comment, error) {
+	resp, err := c.send(ctx, http.MethodPatch, fmt.Sprintf("%s/issues/comments/%d", repoPath(repo), id), map[string]string{"body": body}, "")
+	if err != nil {
+		return nil, err
+	}
+	var comment Comment
+	if err := decode(resp, &comment); err != nil {
+		return nil, err
+	}
+	return &comment, nil
+}
+
+// AddLabels adds labels, ignoring already-present ones.
+func (c *Client) AddLabels(ctx context.Context, repo string, number int, labels []string) error {
+	if len(labels) == 0 {
+		return nil
+	}
+	resp, err := c.send(ctx, http.MethodPost, fmt.Sprintf("%s/issues/%d/labels", repoPath(repo), number), map[string][]string{"labels": labels}, "")
+	if err != nil {
+		return err
+	}
+	return decode(resp, nil)
+}
+
+// RemoveLabel removes one label; a missing label is not an error.
+func (c *Client) RemoveLabel(ctx context.Context, repo string, number int, label string) error {
+	path := fmt.Sprintf("%s/issues/%d/labels/%s", repoPath(repo), number, url.PathEscape(label))
+	resp, err := c.send(ctx, http.MethodDelete, path, nil, "")
+	if err != nil {
+		return err
+	}
+	if resp.StatusCode == http.StatusNotFound {
+		resp.Body.Close()
+		return nil
+	}
+	return decode(resp, nil)
+}
+
+// CreateLabel creates a label; an existing label is not an error.
+func (c *Client) CreateLabel(ctx context.Context, repo, name, color, description string) error {
+	payload := map[string]string{"name": name, "color": color, "description": description}
+	resp, err := c.send(ctx, http.MethodPost, repoPath(repo)+"/labels", payload, "")
+	if err != nil {
+		return err
+	}
+	if resp.StatusCode == http.StatusUnprocessableEntity {
+		resp.Body.Close()
+		return nil // already exists
+	}
+	return decode(resp, nil)
+}
+
+// RepoInfo is the subset used by diagnostics.
+type RepoInfo struct {
+	FullName  string `json:"full_name"`
+	Archived  bool   `json:"archived"`
+	HasIssues bool   `json:"has_issues"`
+	Private   bool   `json:"private"`
+}
+
+// GetRepo fetches repository metadata.
+func (c *Client) GetRepo(ctx context.Context, repo string) (*RepoInfo, error) {
+	resp, err := c.send(ctx, http.MethodGet, repoPath(repo), nil, "")
+	if err != nil {
+		return nil, err
+	}
+	var info RepoInfo
+	if err := decode(resp, &info); err != nil {
+		return nil, err
+	}
+	return &info, nil
+}
+
+// DispatchWorkflow triggers a workflow_dispatch run.
+func (c *Client) DispatchWorkflow(ctx context.Context, repo, workflow, ref string, inputs map[string]string) error {
+	if ref == "" {
+		ref = "main"
+	}
+	payload := map[string]any{"ref": ref}
+	if len(inputs) > 0 {
+		payload["inputs"] = inputs
+	}
+	path := fmt.Sprintf("%s/actions/workflows/%s/dispatches", repoPath(repo), url.PathEscape(workflow))
+	resp, err := c.send(ctx, http.MethodPost, path, payload, "")
+	if err != nil {
+		return err
+	}
+	return decode(resp, nil)
+}
+
+// InstallationRepo lists one repository visible to an installation token.
+type InstallationRepo struct {
+	FullName string `json:"full_name"`
+}
+
+// InstallationRepos returns repositories covered by an installation token.
+func (c *Client) InstallationRepos(ctx context.Context) ([]InstallationRepo, error) {
+	resp, err := c.send(ctx, http.MethodGet, "/installation/repositories?per_page=100", nil, "")
+	if err != nil {
+		return nil, err
+	}
+	var out struct {
+		Repositories []InstallationRepo `json:"repositories"`
+	}
+	if err := decode(resp, &out); err != nil {
+		return nil, err
+	}
+	return out.Repositories, nil
+}
+
+// ListLabels returns repository labels up to 100.
+func (c *Client) ListLabels(ctx context.Context, repo string) ([]Label, error) {
+	resp, err := c.send(ctx, http.MethodGet, repoPath(repo)+"/labels?per_page=100", nil, "")
+	if err != nil {
+		return nil, err
+	}
+	var out []Label
+	if err := decode(resp, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// WorkflowInfo is the subset used by diagnostics.
+type WorkflowInfo struct {
+	ID    int64  `json:"id"`
+	Name  string `json:"name"`
+	Path  string `json:"path"`
+	State string `json:"state"`
+}
+
+// GetWorkflow resolves a workflow file name in a repository.
+func (c *Client) GetWorkflow(ctx context.Context, repo, file string) (*WorkflowInfo, error) {
+	resp, err := c.send(ctx, http.MethodGet, fmt.Sprintf("%s/actions/workflows/%s", repoPath(repo), url.PathEscape(file)), nil, "")
+	if err != nil {
+		return nil, err
+	}
+	var out WorkflowInfo
+	if err := decode(resp, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
